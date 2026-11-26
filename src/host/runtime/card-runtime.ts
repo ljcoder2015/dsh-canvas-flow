@@ -19,6 +19,7 @@ import type {
   BoardCard,
   BundleView,
   CardId,
+  CardSize,
   CardSummary,
   ExportFormat,
   GenerationResult,
@@ -30,6 +31,7 @@ import type {
   ProjectId,
   ReferencedFiles,
   SessionBinding,
+  TextDocumentConverter,
   UpstreamPolicy,
   WriteResult,
 } from '../../types.ts'
@@ -42,7 +44,7 @@ import { mintCardId, slugify } from '../../core/canvas/card/ids.ts'
 import { cardPreset, composeCardAgent } from '../../core/session/agent-preset.ts'
 import { lastUserPromptOfEvents, sessionQueryFace } from '../../core/session/session-log.ts'
 import type { ModelRouting } from '../../core/session/model-routing.ts'
-import { kindById, detectKind, kindLabel, kindSupportsExport } from '../../core/artifact/kind/kind-registry.ts'
+import { kindById, detectKind, kindLabel, kindSupportsExport, isDirectTextKind } from '../../core/artifact/kind/kind-registry.ts'
 import {
   injectionMessage,
   installCardScope,
@@ -64,16 +66,16 @@ import {
   storedNameOf,
 } from '../../core/canvas/card/card-name.ts'
 import { IMPORT_MAX_BYTES, IMPORT_REFUSAL_TEXT, importPlanOf, type ImportRefusal } from '../../core/canvas/project/import-plan.ts'
-import { aspectSlotOf, mediaSlotOf, paramsSlotOf } from '../../core/canvas/card/card-fields.ts'
+import { aspectSlotOf, mediaSlotOf, paramsSlotOf, sizeSlotOf } from '../../core/canvas/card/card-fields.ts'
+import { clampCardSize } from '../../core/canvas/card/card-size.ts'
 import {
   cameraPromptOf,
-  imageBackgroundPromptOf,
   imageEditPromptOf,
-  imageQualityPromptOf,
   imageSizeOf,
   normalizeMediaParams,
+  type StoredMediaParams,
 } from '../../core/media/editing.ts'
-import { siblingPathOf } from '../../core/canvas/card/sibling-path.ts'
+import { DEFAULT_IMAGE_MODEL } from '../../core/media/image-models.ts'
 import { artifactFolderPathOf, artifactPathOf, settleArtifactPath } from '../../core/canvas/project/artifact-folders.ts'
 import { materialUpstreams } from '../../core/canvas/board/source-store.ts'
 import type { BoardFile } from './board-file.ts'
@@ -110,6 +112,11 @@ export interface CardRuntimeDeps {
    * 「没有」走——不许引用不存在的图片，这在任何部署上都是对的。
    */
   mediaAvailability?: { imageReady(): boolean } | undefined
+  /**
+   * 部署侧的 Office 转换器（可选）：文本卡导入 `.doc` / `.docx` 时把文档转成文字。
+   * 缺席时这两种格式被明确拒绝，插件照常工作。
+   */
+  documentConverter?: TextDocumentConverter | undefined
 }
 
 /** A stored card record, as the domain keeps it. */
@@ -127,10 +134,19 @@ interface CardRecord {
   name?: string | undefined
   /** 这张卡由哪个模型生成（F2.7）；缺席 = 没选过，交给配置里第一个对得上族的模型。 */
   mediaModel?: string | undefined
-  /** 这张卡设下的生成参数（媒体编辑台）；缺席 = 没设过，生成请求不带任何额外参数。 */
-  mediaParams?: MediaParams | undefined
+  /**
+   * 这张卡设下的生成参数（媒体编辑台）；缺席 = 没设过，生成请求不带任何额外参数。
+   *
+   * 类型是**存储形状**（`StoredMediaParams`，清晰度 / 比例是任意字符串）而不是面板形状（`MediaParams`）：
+   * 记录是持久化的，清单收窄过（4K / 1:2 / 画质 / 背景 / 数量），老记录里仍可能是旧值。
+   * 读的地方先过 `normalizeMediaParams`（生成）或 `paramsSlotOf`（板面投影），于是「当前
+   * 清单里的值」只在读投影上出现一次。
+   */
+  mediaParams?: StoredMediaParams | undefined
   /** 产物的真实宽高比（F3.11）；缺席 = 还没量过，卡片按默认 16:9 坐。 */
   aspect?: number | undefined
+  /** 用户手动缩放后的尺寸（文本卡）；缺席 = 按默认或产物比例坐。 */
+  size?: CardSize | undefined
 }
 
 /**
@@ -445,6 +461,7 @@ export class CardRuntime extends TypertRemoteService {
       ...mediaSlotOf(next),
       ...paramsSlotOf(next),
       ...aspectSlotOf(next),
+      ...sizeSlotOf(next),
     }
   }
 
@@ -494,6 +511,7 @@ export class CardRuntime extends TypertRemoteService {
       ...mediaSlotOf(next),
       ...paramsSlotOf(next),
       ...aspectSlotOf(next),
+      ...sizeSlotOf(next),
     }
   }
 
@@ -532,6 +550,51 @@ export class CardRuntime extends TypertRemoteService {
       ...mediaSlotOf(next),
       ...paramsSlotOf(next),
       ...aspectSlotOf(next),
+      ...sizeSlotOf(next),
+    }
+  }
+
+  /**
+   * 记下用户**手动缩放**后的卡片宽高（文本卡的自由拖动缩放）。
+   *
+   * 与 `setAspect` 同一类事：改卡片记录上的一个字段，回报改完之后的卡。三条规矩：
+   *
+   * 1. **夹取在写入口**（`clampCardSize`）：用户可以拖出任何尺寸，但一张卡有它的下限
+   *    与上限——画布上画的与记录里写的必须是同一个夹过的矩形。
+   * 2. **不改产物、不改会话**：这只是一张卡在画布上占多大，与文件字节和对话无关。
+   * 3. **只存差异**：显式清空（`width`/`height` 非正）不写这个字段，卡片退回默认或
+   *    产物比例；老记录没有它，读出来就是没缩放过。
+   */
+  @Remote
+  async setSize(projectId: ProjectId, cardId: CardId, size: CardSize, signal?: AbortSignal): Promise<BoardCard> {
+    signal?.throwIfAborted()
+    const project = this.requireProject(projectId)
+    const record = this.requireCard(projectId, cardId)
+    const next: CardRecord = { ...record, updatedAt: Date.now() }
+    if (size === undefined || !Number.isFinite(size.width) || !Number.isFinite(size.height) || size.width <= 0 || size.height <= 0) {
+      delete next.size
+    } else {
+      next.size = clampCardSize(size.width, size.height)
+    }
+    await this.cards.put(cardKeyOf(projectId, cardId), next)
+    await this.persist(projectId, project, signal)
+
+    const file = fileOf(record, cardId)
+    const presence = await this.deps.io.presenceOf(project.root, file, signal)
+    return {
+      id: cardId,
+      file,
+      name: cardNameOf({ file, kind: record.kind, name: record.name }),
+      project: projectId,
+      kind: record.kind,
+      kindLabel: kindLabel(record.kind),
+      position: record.position,
+      sessionId: record.sessionId,
+      missing: missingOf(presence, record.seatedEmpty),
+      ...mediaSlotOf(next),
+      ...paramsSlotOf(next),
+      ...aspectSlotOf(next),
+      ...sizeSlotOf(next),
     }
   }
 
@@ -562,6 +625,50 @@ export class CardRuntime extends TypertRemoteService {
    * @param content - 文件的字节，base64 编码（浏览器只能把它整段交过来，本机没有第二条
    *   通道；上限见 `IMPORT_MAX_BYTES`）。
    */
+  /**
+   * 把上传的 `.doc` / `.docx` 转成 UTF-8 文字（文本卡导入的那一步）。
+   *
+   * 借部署侧的 `officeKit.convertTo(..., format: 'txt')`——它本来就会把这两种 Word
+   * 格式（含老的 OLE `.doc`）交给同一台转换器，这里不自己实现文档解析。转换器缺席时
+   * 明确回一句「请另存为 .md 或 .txt」，而不是把一份打不开的二进制写进文本卡。
+   *
+   * `OfficeKitSource` 的读延迟到转换器 admit 之后；这里只有内存里那份字节，所以 read
+   * 直接交回它，version 由「字节数 + 本次导入的 nonce」铸出，转换期间不会变。
+   */
+  private async documentToText(
+    projectId: ProjectId,
+    cardId: CardId,
+    name: string,
+    extension: 'doc' | 'docx',
+    bytes: Uint8Array,
+    signal?: AbortSignal,
+  ): Promise<Uint8Array> {
+    const converter = this.deps.documentConverter
+    if (converter === undefined) {
+      throw new RemoteError('card/import-refused', '这台部署没有文档转换器，请把 Word 另存为 .md 或 .txt 再导入', {
+        cardId,
+        name,
+        reason: 'unsupported',
+      })
+    }
+    const version = `${String(bytes.byteLength)}-${String(Date.now())}`
+    const result = await converter.convertTo(
+      {
+        extension,
+        format: 'txt',
+        source: {
+          key: JSON.stringify([projectId, cardId, name]),
+          version,
+          bytes: bytes.byteLength,
+          read: async () => ({ bytes, version }),
+        },
+        output: { owner: cardId, name: `${cardId}-import.txt` },
+      },
+      signal,
+    )
+    return new Uint8Array(await readFile(result.path))
+  }
+
   @Remote
   async importArtifact(
     projectId: ProjectId,
@@ -595,15 +702,24 @@ export class CardRuntime extends TypertRemoteService {
     if (content.length > Math.ceil(IMPORT_MAX_BYTES / 3) * 4 + 8) refuse('too-large')
 
     const bytes = decodeBase64(content)
+    const textCard = isDirectTextKind(record.kind)
     const plan = await importPlanOf({
       name,
       size: bytes.byteLength,
       current,
+      mode: textCard ? 'text' : 'media',
       taken: async (candidate) => (await this.deps.io.presenceOf(project.root, candidate, signal)) === 'present',
     })
     if (plan.kind === 'refused') refuse(plan.reason)
 
-    await this.deps.io.writeBytes(project.root, plan.file, bytes, signal)
+    // 文本卡的 Word 文档先转成文字，写进去的是 .md 那份文字，不是打不开的二进制。
+    const sourceExtension = extensionOf(name).replace(/^\./, '').toLowerCase()
+    let payload = bytes
+    if (textCard && (sourceExtension === 'doc' || sourceExtension === 'docx')) {
+      payload = await this.documentToText(projectId, cardId, name, sourceExtension as 'doc' | 'docx', bytes, signal)
+    }
+
+    await this.deps.io.writeBytes(project.root, plan.file, payload, signal)
 
     const next: CardRecord = {
       ...record,
@@ -631,6 +747,7 @@ export class CardRuntime extends TypertRemoteService {
       ...mediaSlotOf(next),
       ...paramsSlotOf(next),
       ...aspectSlotOf(next),
+      ...sizeSlotOf(next),
     }
   }
 
@@ -756,6 +873,31 @@ export class CardRuntime extends TypertRemoteService {
     await this.deps.io.writeScaffold(project.root, folder, name, signal)
     // 脚手架自己已经对磁盘落定过目录名（上面那个循环），这里精确切绑——词干交空。
     return this.createCard(projectId, `${folder}/index.html`, 'app', position, undefined, signal)
+  }
+
+  /**
+   * Scaffold a Godot project into a fresh folder and seat its identity file as
+   * a card (Godot 节点).
+   *
+   * The webapp scaffold's sibling: the name is slugged into a directory under
+   * `godot/`, the scaffold (`project.godot`, main scene + script, Web export
+   * preset with the WeChat-minigame baseline, README) is written into it, and
+   * the card binds `project.godot` — the file whose basename is kind evidence
+   * itself. Naming collisions are settled against the disk, as everywhere.
+   */
+  @Remote
+  async scaffoldGodot(projectId: ProjectId, name: string, position: Point, signal?: AbortSignal): Promise<BoardCard> {
+    signal?.throwIfAborted()
+    const project = this.requireProject(projectId)
+    const base = slugify(name)
+    // Godot 项目目录落在 `godot/` 下（F1.13）；目录名只从 artifact-folders 取。
+    let folder = artifactFolderPathOf('godot', base)
+    for (let n = 2; await this.deps.io.probe(project.root, folder, signal).then((probe) => probe.present); n += 1) {
+      folder = artifactFolderPathOf('godot', `${base}-${n}`)
+    }
+    await this.deps.io.writeGodotScaffold(project.root, folder, name, signal)
+    // 脚手架自己已经对磁盘落定过目录名（上面那个循环），这里精确切绑——词干交空。
+    return this.createCard(projectId, `${folder}/project.godot`, 'godot', position, undefined, signal)
   }
 
   /**
@@ -1517,44 +1659,41 @@ export class CardRuntime extends TypertRemoteService {
     // 参数面板是**卡片上的常设设定**：从记录里读出来，在这里拼进请求——工具与
     // 会话侧不必知道它存在，面板设下的东西于是对每一条生成路径都生效。
     //
-    // 三种去向（与相机模式同一条纪律）：
+    // 两种去向：
     // - 协议字段：`outpaintSize`（旧卡遗留的编辑目标，比常设画幅更具体，冲突时它赢）
     //   与 `imageSizeOf` 换算出的画幅（清晰度 × 比例）共用能力接口的 `editSize` 槽位；
-    // - 导演指令：编辑模式、画质、背景各是一句追加在 prompt 之后的话；
-    // - 生成数量：协议一次一张，多张由下面那圈循环兑现（第 2..N 张写兄弟路径，
-    //   稍后由扫描建卡收进画布）。
-    const params = this.cards.get(cardKeyOf(project.id, cardId))?.mediaParams
+    // - 导演指令：只有编辑模式还写成一句追加在 prompt 之后的话（蒙版 / 扩图这层意图
+    //   协议字段替不了）。画质与背景已按方舟的图片生成 API 文档删掉——前者协议里没有，
+    //   后者只为透明通道服务，与面板上那两组档位不是一回事。
+    //
+    // **一次生成一张**：一张卡一个产物，数量写死 1（v1.9x 起不再有「生成数量」这一档）。
+    // 模型也在这个槽位上写死默认值：图片卡的下拉框只列三档写死的模型，没选过就用第一档，
+    // 而不是回头去模型配置里按模型族猜一个。
+    // 老记录里可能还留着旧档位（4K / 1:2）：归一之后再拿去换算，清单外的值当作「没设」。
+    const params = normalizeMediaParams(this.cards.get(cardKeyOf(project.id, cardId))?.mediaParams)
     const editPrompt = imageEditPromptOf(params)
-    const qualityPrompt = imageQualityPromptOf(params?.quality)
-    const backgroundPrompt = imageBackgroundPromptOf(params?.background)
-    const directions = [editPrompt, qualityPrompt, backgroundPrompt].filter((line) => line !== '')
-    const directed = directions.length === 0 ? prompt : `${prompt}${directions.join('')}`
+    const directed = editPrompt === '' ? prompt : `${prompt}${editPrompt}`
     const size = params?.outpaintSize ?? imageSizeOf(params?.resolution, params?.ratio)
-    const count = params?.count ?? 1
-    return this.runGeneration(project, cardId, signal, async (file, model) => {
-      const request = {
-        project,
-        file,
-        prompt: directed,
-        referencePath,
-        ...(params?.editMode === undefined ? {} : { editMode: params.editMode }),
-        ...(params?.maskPath === undefined ? {} : { maskPath: params.maskPath }),
-        ...(size === undefined ? {} : { editSize: size }),
-        ...(model === undefined ? {} : { model }),
-      }
-      const first = await generate(request, signal)
-      // 第 2..N 张：一次生成一张，各自落各自的兄弟路径。某一张失败就停——连续失败
-      // 通常是同一个原因（路线、配额），把剩下的张数再打一遍只会把同一条错重复 N 遍。
-      // 已生成的保留在磁盘上；这些张数的失败目前没有承载位，卡片以第一张为准。
-      for (let index = 2; index <= count; index += 1) {
-        try {
-          await generate({ ...request, file: siblingPathOf(file, index) }, signal)
-        } catch {
-          break
-        }
-      }
-      return first
-    })
+    return this.runGeneration(
+      project,
+      cardId,
+      signal,
+      (file, model) =>
+        generate(
+          {
+            project,
+            file,
+            prompt: directed,
+            referencePath,
+            ...(params?.editMode === undefined ? {} : { editMode: params.editMode }),
+            ...(params?.maskPath === undefined ? {} : { maskPath: params.maskPath }),
+            ...(size === undefined ? {} : { editSize: size }),
+            ...(model === undefined ? {} : { model }),
+          },
+          signal,
+        ),
+      DEFAULT_IMAGE_MODEL,
+    )
   }
 
   /**
@@ -1588,7 +1727,8 @@ export class CardRuntime extends TypertRemoteService {
     // - 尾帧与相机：只有面板这一个来源。相机里只有 `fixed` 是协议字段；运镜档位写成
     //   prompt 末尾的导演指令，与运镜措辞的强相关性同住一处。
     const record = this.cards.get(cardKeyOf(project.id, cardId))
-    const params = record?.mediaParams
+    // 与生图同一条：老记录里的旧档位在读取时归一掉，不参与请求。
+    const params = normalizeMediaParams(record?.mediaParams)
     const cameraPrompt = cameraPromptOf(params?.camera)
     return this.runGeneration(project, cardId, signal, (file, model) =>
       generate(
@@ -1655,11 +1795,16 @@ export class CardRuntime extends TypertRemoteService {
     cardId: CardId,
     signal: AbortSignal | undefined,
     produce: (file: string, model: string | undefined) => Promise<{ path: string }>,
+    /**
+     * 记录里没选过模型时用的兜底（只有图片卡给：那份名单写死在
+     * `core/media/image-models.ts`）。视频 / 音频不给，保持「没选过就按模型族挑」。
+     */
+    fallbackModel?: string,
   ): Promise<GenerationResult> {
     try {
       const record = this.cards.get(cardKeyOf(project.id, cardId))
       const file = record === undefined ? cardId : fileOf(record, cardId)
-      const result = await produce(file, record?.mediaModel)
+      const result = await produce(file, record?.mediaModel ?? fallbackModel)
       if (record !== undefined) {
         const facts = await this.deps.io.facts(project.root, file, signal)
         await this.cards.put(cardKeyOf(project.id, cardId), { ...record, kind: facts.kind, updatedAt: Date.now() })

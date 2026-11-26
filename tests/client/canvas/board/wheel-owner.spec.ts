@@ -19,18 +19,24 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { SELF_SCROLLING, wheelOwner, wheelSwallowed } from '../../../../src/client/canvas/board/wheel-owner.ts'
 import { css } from '../../../../src/client/ui/styles.ts'
+import { MD_EDITOR_CSS } from '../../../../src/client/ui/md-editor-css.ts'
 
 /**
  * 样式表里**整整一条**规则（选择器行首独占、到它的 `}`）。
  *
  * 必须卡行首：同一个类名会在别处再出现（`.dsh-canvas-surface.is-space .dsh-canvas-promptbox-field`
  * 那条覆盖就是这么写的），而这里要看的是**这条类自己的规则**。
+ *
+ * 开源编辑器的两条在它自己的样式原文里（随画布那张表一起注入），所以两张表都找一遍。
  */
 function ruleOf(selector: string): string {
-  const at = css.indexOf(`\n${selector}{`)
-  expect(at, `样式表里应有 ${selector} 这条规则（行首、独占选择器）`).toBeGreaterThan(-1)
-  const start = at + 1
-  return css.slice(start, css.indexOf('}', start))
+  const pattern = new RegExp(`\\n${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\{`)
+  for (const sheet of [css, MD_EDITOR_CSS]) {
+    const found = pattern.exec(sheet)
+    if (found !== null) return sheet.slice(found.index + 1, sheet.indexOf('}', found.index + 1))
+  }
+  expect(false, `样式表里应有 ${selector} 这条规则（行首、独占选择器）`).toBe(true)
+  return ''
 }
 
 describe('wheelOwner', () => {
@@ -50,11 +56,13 @@ describe('wheelOwner', () => {
 })
 
 describe('SELF_SCROLLING', () => {
-  it('认三处：提示词正文、@ 候选菜单、模型菜单', () => {
+  it('认五处：提示词正文、@ 候选菜单、模型菜单，加上文本卡编辑器的两块滚动面', () => {
     expect(SELF_SCROLLING.split(',')).toEqual([
       '.dsh-canvas-promptbox-field',
       '.dsh-canvas-refmenu',
       '.dsh-canvas-modelmenu',
+      '.w-md-editor-area',
+      '.w-md-editor-preview',
     ])
   })
 

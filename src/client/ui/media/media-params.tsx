@@ -4,10 +4,10 @@
  * 与 ModelPicker 是兄弟控件（同一条底栏、同一套菜单长相、同一个落点——卡片记录），
  * 但它记的不是「用哪个模型」，而是「生成时带哪些参数」：
  *
- * - **图片卡**：五组档位 chip（画质 / 清晰度 / 背景 / 比例 / 生成数量）。点击选中、
- *   再点取消；什么都没选就是全部交给模型默认。去向分三层，档位清单与换算规则都在
- *   `core/media/editing.ts`：清晰度 × 比例换算协议的 `size`，画质与背景写成 prompt
- *   末尾的导演指令，数量由宿主循环兑现（第一张落卡片，其余落兄弟路径、扫描后成卡）。
+ * - **图片卡**：两组档位 chip（清晰度 / 比例）。点击选中、再点取消；什么都没选就是
+ *   交给模型默认。两样合起来换算成协议的 `size`（档位清单与映射表都在
+ *   `core/media/editing.ts`，取值照方舟图片生成 API 文档）。画质、背景、生成数量三组
+ *   已按那份文档删掉；生成数量写死 1（一张卡一个产物），模型写死三档（见模型席位）。
  * - **视频卡**：首帧 / 尾帧参考图、相机（固定机位走协议字段，运镜档位写成提示词里的
  *   导演指令——两种去向都由 `core/media/editing.ts` 与 `core/media/ark.ts` 说了算）。
  * - **音频卡**没有参数，这颗按钮不出现。
@@ -19,15 +19,10 @@
 import { useEffect, useState } from 'react'
 import {
   CAMERA_MODES,
-  IMAGE_BACKGROUNDS,
-  IMAGE_COUNTS,
-  IMAGE_QUALITIES,
   IMAGE_RATIOS,
   IMAGE_RESOLUTIONS,
   normalizeMediaParams,
   type CameraMode,
-  type ImageBackground,
-  type ImageQuality,
   type MediaParams,
 } from '../../../core/media/editing.ts'
 import { mediaCapabilityOf } from '../model/model-seat.ts'
@@ -49,22 +44,6 @@ const CAMERA_LABEL: Record<CameraMode | 'auto', 'canvas.params.cameraAuto' | 'ca
   pan_right: 'canvas.params.cameraPanRight',
   tilt_up: 'canvas.params.cameraTiltUp',
   tilt_down: 'canvas.params.cameraTiltDown',
-}
-
-/** 画质每一档的文案键。 */
-const QUALITY_LABEL: Record<ImageQuality, 'canvas.params.qualityLow' | 'canvas.params.qualityStandard' | 'canvas.params.qualityHigh' | 'canvas.params.qualityUltra' | 'canvas.params.qualityExtreme'> = {
-  low: 'canvas.params.qualityLow',
-  standard: 'canvas.params.qualityStandard',
-  high: 'canvas.params.qualityHigh',
-  ultra: 'canvas.params.qualityUltra',
-  extreme: 'canvas.params.qualityExtreme',
-}
-
-/** 背景每一档的文案键。 */
-const BACKGROUND_LABEL: Record<ImageBackground, 'canvas.params.bgAuto' | 'canvas.params.bgKeep' | 'canvas.params.bgTransparent'> = {
-  auto: 'canvas.params.bgAuto',
-  keep: 'canvas.params.bgKeep',
-  transparent: 'canvas.params.bgTransparent',
 }
 
 /** 一颗 chip 上的小画幅示意：按比例算出的描边小矩形（最长边 14px，短边按比例）。 */
@@ -222,34 +201,16 @@ export function MediaParamsPicker({
           {isImage ? (
             <>
               <ChipGroup
-                label={t('canvas.params.groupQuality')}
-                current={draft.quality}
-                options={IMAGE_QUALITIES.map((value) => ({ value, label: t(QUALITY_LABEL[value]) }))}
-                onPick={(next) => send({ ...draft, quality: next as ImageQuality | undefined })}
-              />
-              <ChipGroup
                 label={t('canvas.params.groupResolution')}
                 current={draft.resolution}
                 options={IMAGE_RESOLUTIONS.map((value) => ({ value, label: value }))}
                 onPick={(next) => send({ ...draft, resolution: next as MediaParams['resolution'] })}
               />
               <ChipGroup
-                label={t('canvas.params.groupBackground')}
-                current={draft.background}
-                options={IMAGE_BACKGROUNDS.map((value) => ({ value, label: t(BACKGROUND_LABEL[value]) }))}
-                onPick={(next) => send({ ...draft, background: next as ImageBackground | undefined })}
-              />
-              <ChipGroup
                 label={t('canvas.params.groupRatio')}
                 current={draft.ratio}
                 options={IMAGE_RATIOS.map((value) => ({ value, label: value, shape: ratioShape(value) }))}
                 onPick={(next) => send({ ...draft, ratio: next as MediaParams['ratio'] })}
-              />
-              <ChipGroup
-                label={t('canvas.params.groupCount')}
-                current={draft.count === undefined ? undefined : String(draft.count)}
-                options={IMAGE_COUNTS.map((value) => ({ value: String(value), label: t('canvas.params.countSheets', { count: value }) }))}
-                onPick={(next) => send({ ...draft, count: next === undefined ? undefined : (Number.parseInt(next, 10) as MediaParams['count']) })}
               />
             </>
           ) : (

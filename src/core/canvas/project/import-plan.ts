@@ -34,7 +34,7 @@ export const IMPORT_MAX_BYTES = 16_000_000
 
 /** 一次导入被拒的三种理由，客户端据此说三种不同的话。 */
 export type ImportRefusal =
-  /** 不是媒体扩展名（.pdf / .heic / .txt…）：这张卡的产物该是画/放/听的东西。 */
+  /** 扩展名不在目标形态允许的清单里。 */
   | 'unsupported'
   /** 超过 {@link IMPORT_MAX_BYTES}。 */
   | 'too-large'
@@ -70,12 +70,44 @@ export function importNameOf(name: string): { file: string; extension: string } 
 }
 
 /**
+ * 文本卡允许导入的四种扩展名，以及每一种落到产物时的形态。
+ *
+ * - `.md` / `.txt` 原样写字节：它们本来就是 UTF-8 文本，产物就是这份文字。
+ * - `.doc` / `.docx` 需要先转成文字，落盘时用 `.md` 后缀——产物是**转出来的那份文字**，
+ *   而不是那份打不开的二进制文档。转换在哪一侧做是宿主的事（`importArtifact`），这里
+ *   只决定「允许」与「落点的后缀」。
+ */
+export const TEXT_IMPORT_EXTENSIONS: Readonly<Record<string, 'text' | 'document'>> = {
+  md: 'text',
+  txt: 'text',
+  doc: 'document',
+  docx: 'document',
+}
+
+/** 文件选择框的 accept：由上面那张表推出来，不另写一份清单。 */
+export const TEXT_ACCEPT = Object.keys(TEXT_IMPORT_EXTENSIONS)
+  .map((extension) => `.${extension}`)
+  .join(',')
+
+/** 文本卡导入时的目标文件名；文档把后缀改成 `.md`，文字原样保留。 */
+export function textImportNameOf(name: string): { file: string; extension: string; convert: boolean } {
+  const { file, extension } = importNameOf(name)
+  const kind = TEXT_IMPORT_EXTENSIONS[extension]
+  if (kind === undefined) return { file: '', extension, convert: false }
+  if (kind === 'text') return { file, extension, convert: false }
+  // 文档：保留清洗过的词干，后缀换成 .md。
+  const stem = stemOf(file)
+  return { file: `${stem}.md`, extension, convert: true }
+}
+
+/**
  * 决定这次导入写到哪儿，或者为什么不能导。
  *
  * @param input.name - 用户选中的文件名。
  * @param input.size - 文件的字节数（浏览器已解出来的，不用读内容）。
  * @param input.current - 这张卡现在的产物路径。新文件落在**同一个目录**里：一张
  *   `decks/slide.md` 的卡导进一张图，图该进 `decks/`，而不是跑到项目根去。
+ * @param input.mode - `'media'`（默认）只认媒体扩展名；`'text'` 认文本卡的四种格式。
  * @param input.taken - 这个路径上已经有别的东西了吗。**由调用方注入**：只有宿主知道
  *   磁盘上真正有什么（板上已经拿掉的旧卡留下的文件同样算占位）。
  * @returns 要写的路径，或者拒绝的理由。
@@ -85,11 +117,19 @@ export async function importPlanOf(input: {
   readonly size: number
   readonly current: string
   readonly taken: (file: string) => Promise<boolean>
+  readonly mode?: 'media' | 'text'
 }): Promise<ImportPlan> {
-  const { file, extension } = importNameOf(input.name)
-  // 媒体表既判「有没有扩展名」也判「是不是媒体」，不必再写一条 `file === ''` 的分支：
-  // 空名字必然得到空扩展名，而空扩展名在那张表里查不到。
-  if (mediaMimeOf(extension) === undefined) return { kind: 'refused', reason: 'unsupported' }
+  // 文本卡的文档导入会把后缀换成 .md，所以要把「原文件扩展名」与「落盘文件名」分开算。
+  const text = input.mode === 'text' ? textImportNameOf(input.name) : undefined
+  const file = text?.file ?? importNameOf(input.name).file
+  const extension = text?.extension ?? importNameOf(input.name).extension
+  if (text !== undefined) {
+    if (file === '') return { kind: 'refused', reason: 'unsupported' }
+  } else if (mediaMimeOf(extension) === undefined) {
+    // 媒体表既判「有没有扩展名」也判「是不是媒体」，不必再写一条 `file === ''` 的分支：
+    // 空名字必然得到空扩展名，而空扩展名在那张表里查不到。
+    return { kind: 'refused', reason: 'unsupported' }
+  }
   if (input.size <= 0) return { kind: 'refused', reason: 'empty' }
   if (input.size > IMPORT_MAX_BYTES) return { kind: 'refused', reason: 'too-large' }
 
@@ -117,7 +157,7 @@ export async function importPlanOf(input: {
  * 一份（{@link ImportRefusal}），措辞各说各的语言。
  */
 export const IMPORT_REFUSAL_TEXT: Readonly<Record<ImportRefusal, string>> = {
-  unsupported: '只能导入图片、视频或音频：这个扩展名不是媒体',
+  unsupported: '扩展名不在这张卡允许导入的格式里',
   'too-large': `文件超过 ${String(Math.round(IMPORT_MAX_BYTES / 1024 / 1024))}MB，请先压小再导入`,
   empty: '这个文件是空的（0 字节），导入进去卡片上也没有东西可显示',
 }

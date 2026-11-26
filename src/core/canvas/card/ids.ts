@@ -39,11 +39,30 @@ export function slugify(input: string): string {
   return slug === '' ? 'canvas' : slug.slice(0, 40)
 }
 
+/**
+ * Escape everything outside the storage key alphabet as fixed-width `_xxxx`.
+ *
+ * `slugify` deliberately keeps non-ASCII letters so folder names stay readable
+ * in artifact paths, but a project id is a **per-record storage key**: the JSON
+ * medium turns keys into file-name segments and accepts only
+ * `[a-zA-Z0-9_-]`. A CJK folder such as `侠客背包画布` would otherwise produce
+ * the key `侠客背包画布-alwdcm` and reject the `projects.put` at creation time.
+ *
+ * Unlike {@link encodeSegment}, a literal `_` is left alone: project ids use
+ * `_` and `-` as separators and are never parsed back, so there is no delimiter
+ * ambiguity to avoid — and, crucially, ids written before this rule (all ASCII)
+ * keep their exact spelling. The path digest already makes the id unique, so
+ * the escaped slug is only there to keep it recognizable.
+ */
+function escapeKeySegment(segment: string): string {
+  return segment.replace(/[^a-zA-Z0-9_-]/g, (char) => `_${char.codePointAt(0)!.toString(16).padStart(4, '0')}`)
+}
+
 /** Deterministic project id for one workspace root. */
 export function projectIdOf(root: string): string {
   const normalised = root.replace(/\/+$/, '')
   const base = normalised.split('/').pop() ?? 'canvas'
-  return `${slugify(base)}-${shortDigest(normalised)}`
+  return `${escapeKeySegment(slugify(base))}-${shortDigest(normalised)}`
 }
 
 /** Alphabet a minted card id draws from — lowercase letters only. */

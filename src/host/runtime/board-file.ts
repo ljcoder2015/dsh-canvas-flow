@@ -14,6 +14,7 @@
 import type { CanvasDomain } from '../../domain.ts'
 import type { Project, ProjectId } from '../../types.ts'
 import { cardIdOfKey } from '../../core/session/session-manager.ts'
+import { normalizeMediaParams } from '../../core/media/editing.ts'
 import { fsErrorCodeOf, type ArtifactIo } from '../../core/artifact/io/artifact-io.ts'
 import {
   BOARD_FILE,
@@ -128,7 +129,9 @@ export class BoardFile {
           // `undefined` 就是「没选过」，编码时那一段会被整个省掉。
           mediaModel: record.mediaModel,
           // 编辑台的参数同样跟着作品走：蒙版、首尾帧、运镜是「这张片怎么做的」的决定。
-          mediaParams: record.mediaParams,
+          // 写盘前归一一次：板面文件是**给人和 Agent 读的投影**，不该把已删掉的旧档位
+          // （4K / 1:2 / 画质 …）继续带下去；存储域里那份仍然保留原值（域的宽容是有意的）。
+          mediaParams: normalizeMediaParams(record.mediaParams),
           // 宽高比同样跟着作品走（F3.11）：卡片多大是这张作品的样子，不是本机的观察结果。
           aspect: record.aspect,
         }

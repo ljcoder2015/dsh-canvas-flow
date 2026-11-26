@@ -7,9 +7,13 @@
  */
 
 import type { MediaParams as MediaParamsShape } from './core/media/editing.ts'
+import type { CardSize as CardSizeShape } from './core/canvas/card/card-size.ts'
 
 /** 一张媒体卡上设下的生成参数（媒体编辑台）；真源在 `core/media/editing.ts`。 */
 export type MediaParams = MediaParamsShape
+
+/** 一张卡被用户手动缩放后的尺寸；真源在 `core/canvas/card/card-size.ts`。 */
+export type CardSize = CardSizeShape
 
 /** Branded project identifier. */
 export type ProjectId = string
@@ -89,6 +93,8 @@ export interface Card {
   mediaParams?: MediaParams
   /** 产物的真实宽高比（宽 ÷ 高，F3.11）；空 = 还不知道，媒体卡按默认 16:9 坐。 */
   aspect?: number
+  /** 用户手动缩放后的尺寸；空 = 没拖过角，按默认或产物比例坐。 */
+  size?: CardSize
   /** Epoch millis of the last observed write, used for staleness hints. */
   updatedAt: number
 }
@@ -172,6 +178,8 @@ export interface BoardCard {
    * 空 = 还不知道（还没生成、或还没在浏览器里加载过），按默认 16:9 坐。
    */
   aspect?: number
+  /** 用户手动缩放后的尺寸（文本卡可拖角缩放）；空 = 按默认或产物比例坐。 */
+  size?: CardSize
 }
 
 /** One source edge as the board renders it. */
@@ -430,6 +438,27 @@ export interface ProjectBinding {
   project: Project
   /** How many artifacts the initial scan discovered under the root. */
   discovered: number
+}
+
+/**
+ * 把上传的 Word 文档转成文字的能力（部署侧的 `officeKit`，可选）。
+ *
+ * 只声明文本卡导入会用到的那一个方法；不 import 那个包，也就不把它的类身份/版本拖进
+ * 本插件。没有这个服务的部署上 `.doc` / `.docx` 导入会给出「请另存为 .md/.txt」的
+ * 明确回话，而不是让插件加载失败。
+ */
+export interface TextDocumentConverter {
+  convertTo(request: {
+    readonly extension: 'doc' | 'docx'
+    readonly format: 'txt'
+    readonly source: {
+      readonly key: string
+      readonly version: string
+      readonly bytes?: number
+      read(signal: AbortSignal, maxBytes: number): Promise<{ readonly bytes: Uint8Array; readonly version: string }>
+    }
+    readonly output: { readonly owner: string; readonly name: string }
+  }, signal?: AbortSignal): Promise<{ readonly path: string; readonly bytes: number; readonly missingFonts: string[] }>
 }
 
 /** Structured outcome of an export or publish attempt (F10.1/F10.3). */

@@ -28,7 +28,7 @@ import { MediaProvider } from './host/media-provider.ts'
 import { mergeCapabilities, resolveCapabilities } from './capabilities.ts'
 import { TYPERT_MANIFEST } from './typert.ts'
 import { PACKAGE_NAME } from './contract.ts'
-import type { ResolvedConfig, UpstreamPolicy } from './types.ts'
+import type { ResolvedConfig, TextDocumentConverter, UpstreamPolicy } from './types.ts'
 
 /**
  * Cordis plugin name. Must match `package.json` `name` and `cordis.patch.yml`
@@ -172,6 +172,9 @@ export async function apply(ctx: Context, config?: Config): Promise<void> {
     capabilities: mergeCapabilities(resolveCapabilities(ctx), media.capabilities()),
     // 图文并茂（v1.92）：文本卡的提示词按「现在有没有图片路线」取舍句子。
     mediaAvailability: { imageReady: () => media.imageRouteReady() },
+    // 文本卡导入 Word 文档时借部署侧的 Office 转换器；没有这个服务的部署上
+    // .doc/.docx 导入会如实拒绝，插件本身照常加载。
+    documentConverter: ctx.get('officeKit') as TextDocumentConverter | undefined,
   })
 
   registerTools(ctx, { domain, canvas, card, sessions })

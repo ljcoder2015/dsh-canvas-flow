@@ -307,4 +307,21 @@ describe('identities', () => {
     expect(slugify('x'.repeat(120)).length).toBeLessThanOrEqual(40)
     expect(shortDigest('a')).not.toBe(shortDigest('b'))
   })
+
+  it('keeps project ids path-safe for non-ASCII folder names', () => {
+    const id = projectIdOf('/Users/admin/Project/侠客背包画布')
+    // The JSON per-record medium turns keys into file segments and accepts only
+    // [a-zA-Z0-9_-]; a CJK folder name used to put raw 侠客背包画布 into the key.
+    expect(id).toMatch(/^[a-zA-Z0-9_-]+$/)
+    expect(id).toBe('_4fa0_5ba2_80cc_5305_753b_5e03-alwdcm')
+  })
+
+  it('does not change project ids whose folder name is already ASCII', () => {
+    expect(projectIdOf('/a/my_canvas')).toBe(`my-canvas-${shortDigest('/a/my_canvas')}`)
+    expect(projectIdOf('/a/deck')).toBe(`deck-${shortDigest('/a/deck')}`)
+  })
+
+  it('keeps different non-ASCII folder names distinct', () => {
+    expect(projectIdOf('/a/侠客背包画布')).not.toBe(projectIdOf('/a/武林秘籍'))
+  })
 })

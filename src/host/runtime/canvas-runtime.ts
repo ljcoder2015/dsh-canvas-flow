@@ -37,8 +37,9 @@ import { planEdges, planIdentity, planNotes, planSeats } from '../../core/canvas
 import { mintCardId, projectIdOf } from '../../core/canvas/card/ids.ts'
 import { cardNameOf } from '../../core/canvas/card/card-name.ts'
 import { applyFoldPlans, foldedPathOf, planFolds } from '../../core/canvas/project/artifact-folders.ts'
-import { aspectSlotOf, mediaSlotOf, paramsSlotOf } from '../../core/canvas/card/card-fields.ts'
-import type { MediaParams } from '../../types.ts'
+import { aspectSlotOf, mediaSlotOf, paramsSlotOf, sizeSlotOf } from '../../core/canvas/card/card-fields.ts'
+import type { CardSize } from '../../types.ts'
+import type { StoredMediaParams } from '../../core/media/editing.ts'
 import { cardFileOf, cardIdOfKey, cardKeyOf, SessionManager } from '../../core/session/session-manager.ts'
 import { isMediaKind, kindLabel } from '../../core/artifact/kind/kind-registry.ts'
 import { claimCanvasWorkspace } from '../../core/canvas/project/workspace.ts'
@@ -82,9 +83,11 @@ interface CardRecord {
   /** 这张卡由哪个模型生成（F2.7）；缺席 = 没选过，交给配置里第一个对得上族的模型。 */
   mediaModel?: string | undefined
   /** 这张卡设下的生成参数（媒体编辑台）；缺席 = 没设过。 */
-  mediaParams?: MediaParams | undefined
+  mediaParams?: StoredMediaParams | undefined
   /** 产物的真实宽高比（F3.11）；缺席 = 还没量过，卡片按默认 16:9 坐。 */
   aspect?: number | undefined
+  /** 用户手动缩放后的尺寸（文本卡）；缺席 = 按默认或产物比例坐。 */
+  size?: CardSize | undefined
 }
 
 /** The artifact path a record names — `file`, falling back to a legacy path-shaped id. */
@@ -258,6 +261,8 @@ export class CanvasRuntime extends TypertRemoteService {
         // 比例也随作品走（F3.11）：不带着它，换台机器打开同一个目录，图片卡会先按 16:9
         // 坐一次、等浏览器量完再跳一下——而它本来就知道自己多宽多高。
         ...(seat.aspect === undefined ? {} : { aspect: seat.aspect }),
+        // 用户手拖的尺寸也随作品走（文本卡自由缩放）。
+        ...(seat.size === undefined ? {} : { size: seat.size }),
       })
     }
 
@@ -390,6 +395,7 @@ export class CanvasRuntime extends TypertRemoteService {
       ...mediaSlotOf(record),
       ...paramsSlotOf(record),
       ...aspectSlotOf(record),
+      ...sizeSlotOf(record),
         } satisfies BoardCard
       }),
     )
@@ -446,6 +452,7 @@ export class CanvasRuntime extends TypertRemoteService {
       ...mediaSlotOf(record),
       ...paramsSlotOf(record),
       ...aspectSlotOf(record),
+      ...sizeSlotOf(record),
     }
   }
 
@@ -469,6 +476,7 @@ export class CanvasRuntime extends TypertRemoteService {
         position: record.position,
         kind: record.kind,
         ...(record.aspect === undefined ? {} : { aspect: record.aspect }),
+        ...(record.size === undefined ? {} : { size: record.size }),
       })),
       [...this.sources.entries()].filter(([, record]) => record.project === projectId).map(([id, record]) => ({ id, ...record })),
       strategy,

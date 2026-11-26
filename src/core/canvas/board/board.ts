@@ -36,6 +36,8 @@ export interface SeatInput {
    * 别人挤进来的空档（或反过来把下一张盖住）。
    */
   aspect?: number
+  /** 用户手拖的尺寸（文本卡）；排位按它算，不再按默认或比例。 */
+  size?: CardSize
   /** Current position, used as a stable tiebreaker so re-arranging is idempotent. */
   position?: Point
 }

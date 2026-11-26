@@ -18,36 +18,77 @@ export const IMAGE_EDIT_MODES = ['inpaint', 'outpaint', 'matting'] as const
 export type ImageEditMode = (typeof IMAGE_EDIT_MODES)[number]
 
 /**
- * 图片卡上的**生成参数**档位（面板上半部的五组 chip）。
+ * 图片卡上的**生成参数**档位（面板里的两组 chip）：清晰度、比例。
  *
- * 去向分三层，与相机模式是同一条纪律——能进协议的进协议，进不了协议但影响成片的
- * 走**导演指令**（prompt 后缀），两头都承载不了的只存卡片：
- * - 清晰度 + 比例 → `arkImageBody` 的 `size`（协议字段，真约束出图的画幅）；
- * - 画质、背景 → {@link imageQualityPromptOf} / {@link imageBackgroundPromptOf} 写成
- *   一句追加在 prompt 后的话（协议里没有这两个旋钮，硬编字段等于发明服务端不认识的东西）；
- * - 生成数量 → 不进单次请求（协议一次一张），由宿主按数量循环发起 N 次生成。
+ * 去向只有一层：两样一起换算成 `arkImageBody` 的 `size`（协议字段，真约束出图的画幅）。
+ *
+ * 早先这里还有画质、背景、生成数量三组，v1.9x 按方舟的图片生成 API 文档删掉了：
+ * - **画质**：协议里没有这个旋钮。它此前是一句追加在 prompt 后的「导演指令」，
+ *   而 Seedream 5.x 的清晰度由 `size` 档位决定，多写那句话只是噪音。
+ * - **背景**：协议里有 `background`，但只为**透明通道**服务（`auto` / `transparent` /
+ *   `opaque`），而面板上的「保留背景 / 透明背景」在文生图里本来就只能是 prompt 里的一句话。
+ *   它的语义与协议字段并不一一对应，留着只会让人以为设了「透明」就一定拿到 RGBA 图。
+ * - **生成数量**：一张卡一个产物，生成数量写死 1（协议一次本来也只返回一张）。
+ *
+ * 方舟文档（图片生成 API）给 Seedream 5.5 / 5.0 pro / 5.0 flash 的分辨率档位是
+ * `1K` / `1.5K` / `2K`（默认 2K），比例由 `size` 的像素值（宽x高）表达——协议里**没有**
+ * 单独的 `ratio` 字段。所以这里的两组 chip 是同一件事的两个维度，见 {@link IMAGE_SIZE_TABLE}。
  */
-export const IMAGE_QUALITIES = ['low', 'standard', 'high', 'ultra', 'extreme'] as const
-export type ImageQuality = (typeof IMAGE_QUALITIES)[number]
-
-export const IMAGE_RESOLUTIONS = ['1K', '2K', '4K'] as const
+export const IMAGE_RESOLUTIONS = ['1K', '1.5K', '2K'] as const
 export type ImageResolution = (typeof IMAGE_RESOLUTIONS)[number]
 
-export const IMAGE_BACKGROUNDS = ['auto', 'keep', 'transparent'] as const
-export type ImageBackground = (typeof IMAGE_BACKGROUNDS)[number]
-
-/** 出图画幅。顺序即面板顺序；换算 WxH 时按 `a:b` 解析，解析不动的档位不该进这份清单。 */
-export const IMAGE_RATIOS = [
-  '1:1', '1:2', '2:1', '9:16', '16:9', '3:4', '4:3', '3:2', '2:3', '5:4', '4:5', '21:9', '9:21',
-] as const
+/**
+ * 出图画幅。顺序即面板顺序，取值即方舟文档里那 8 档（文档的像素映射表就列了这 8 档）。
+ *
+ * 不列 1:2 / 2:1 / 5:4 这类：协议虽然接受任意 [1/16, 16] 的比例，但文档没有给出它们的
+ * 像素映射值，而面板一旦列出就该给出**文档认识的那一个尺寸**，而不是我们自己算一个。
+ */
+export const IMAGE_RATIOS = ['1:1', '4:3', '3:4', '16:9', '9:16', '3:2', '2:3', '21:9'] as const
 export type ImageRatio = (typeof IMAGE_RATIOS)[number]
 
-/** 一次「生成」出的张数。协议一次一张，多张由宿主循环兑现。 */
-export const IMAGE_COUNTS = [1, 2, 4] as const
-export type ImageCount = (typeof IMAGE_COUNTS)[number]
+/**
+ * 清晰度 × 比例 → 方舟文档给出的 `size` 像素值（宽x高）。
+ *
+ * 这张表是**照抄**方舟图片生成 API 文档的「分辨率 / 宽高比 / 宽高像素值」映射表，不是
+ * 现场算出来的：文档为每档比例给了确定的像素值（例如 2K 16:9 是 2816x1584、21:9 是
+ * 3136x1344），自己按面积换算会得到一组「差不多但不相等」的数字，而服务端对总像素区间
+ * [921600, 4624220] 是有硬约束的。照抄的好处是每一格都必然合法，也对得上官方示例。
+ */
+export const IMAGE_SIZE_TABLE: Readonly<Record<ImageResolution, Readonly<Record<ImageRatio, string>>>> = {
+  '1K': {
+    '1:1': '1024x1024',
+    '4:3': '1152x864',
+    '3:4': '864x1152',
+    '16:9': '1424x800',
+    '9:16': '800x1424',
+    '3:2': '1248x832',
+    '2:3': '832x1248',
+    '21:9': '1568x672',
+  },
+  '1.5K': {
+    '1:1': '1536x1536',
+    '4:3': '1792x1344',
+    '3:4': '1344x1792',
+    '16:9': '2048x1152',
+    '9:16': '1152x2048',
+    '3:2': '1872x1248',
+    '2:3': '1248x1872',
+    '21:9': '2352x1008',
+  },
+  '2K': {
+    '1:1': '2048x2048',
+    '4:3': '2368x1776',
+    '3:4': '1776x2368',
+    '16:9': '2816x1584',
+    '9:16': '1584x2816',
+    '3:2': '2496x1664',
+    '2:3': '1664x2496',
+    '21:9': '3136x1344',
+  },
+}
 
-/** 清晰度档位的基准边长（正方形基准，面积意义下的 1K/2K/4K）。 */
-export const RESOLUTION_BASE: Record<ImageResolution, number> = { '1K': 1024, '2K': 2048, '4K': 4096 }
+/** 没设清晰度时按文档的默认档位（2K）换算比例。 */
+export const DEFAULT_IMAGE_RESOLUTION: ImageResolution = '2K'
 
 /**
  * 视频卡上可设的相机模式。
@@ -75,16 +116,34 @@ export interface MediaParams {
   lastFramePath?: string
   /** 相机模式（仅视频卡）。 */
   camera?: CameraMode
-  /** 画质档位（仅图片卡）；协议无字段，走导演指令。 */
-  quality?: ImageQuality
   /** 清晰度档位（仅图片卡）；与 ratio 一起换算成协议的 `size`。 */
   resolution?: ImageResolution
-  /** 背景档位（仅图片卡）；协议无字段，走导演指令。 */
-  background?: ImageBackground
   /** 出图画幅（仅图片卡）；与 resolution 一起换算成协议的 `size`。 */
   ratio?: ImageRatio
-  /** 一次生成几张（仅图片卡）；协议一次一张，由宿主循环兑现。 */
-  count?: ImageCount
+}
+
+/**
+ * 记录的**存储形状**：与 {@link MediaParams} 同名字段，但清晰度 / 比例是任意字符串。
+ *
+ * 为什么要两种形状：清单收窄过（`4K`、1:2 / 2:1 / 5:4 / 4:5 / 9:21 已不在文档的映射表里，
+ * 画质 / 背景 / 数量整组删掉了），而卡片记录是**持久化**的。按窄形状去校验，一条带着
+ * `4K` 的老记录会让整份存储域打不开（`dsh-storage-domain` 一条不合就拒绝 open）；按宽形状
+ * 校验，老记录读得回来，收窄发生在两处读投影上：`normalizeMediaParams`（生成）与
+ * `paramsSlotOf`（板面交给浏览器的投影）。
+ *
+ * 新写入的值只会是窄形状——写入口先归一，所以这个宽类型只描述「磁盘上可能是什么」。
+ */
+export interface StoredMediaParams {
+  editMode?: ImageEditMode
+  maskPath?: string
+  outpaintSize?: string
+  firstFramePath?: string
+  lastFramePath?: string
+  camera?: CameraMode
+  /** 存储里可能是老的 `4K`；清单真源是 {@link IMAGE_RESOLUTIONS}。 */
+  resolution?: string
+  /** 存储里可能是老的 `1:2`；清单真源是 {@link IMAGE_RATIOS}。 */
+  ratio?: string
 }
 
 /** 面板送上来的一包原始值：每个字段都可能没设、可能是空串、可能是认不出的档位。 */
@@ -95,11 +154,8 @@ export interface RawMediaParams {
   readonly firstFramePath?: unknown
   readonly lastFramePath?: unknown
   readonly camera?: unknown
-  readonly quality?: unknown
   readonly resolution?: unknown
-  readonly background?: unknown
   readonly ratio?: unknown
-  readonly count?: unknown
 }
 
 /** 只收非空字符串；其余（空串、空白、非字符串）一律算「没给」。 */
@@ -112,11 +168,6 @@ function text(value: unknown): string | undefined {
 /** 只收清单里的档位；认不出的一律算「没给」，而不是替用户改写成最近似的那一档。 */
 function oneOf<T extends string>(value: unknown, modes: readonly T[]): T | undefined {
   return typeof value === 'string' ? (modes.find((mode) => mode === value.trim()) as T | undefined) : undefined
-}
-
-/** 数量是唯一的数值档位：只收 1/2/4 这三个整数，其余（含小数、负数、字符串数字）算「没给」。 */
-function countOf(value: unknown): ImageCount | undefined {
-  return (IMAGE_COUNTS as readonly number[]).includes(value as number) ? (value as ImageCount) : undefined
 }
 
 /**
@@ -139,16 +190,10 @@ export function normalizeMediaParams(raw: RawMediaParams | undefined | null): Me
   if (lastFramePath !== undefined) params.lastFramePath = lastFramePath
   const camera = oneOf(raw.camera, CAMERA_MODES)
   if (camera !== undefined) params.camera = camera
-  const quality = oneOf(raw.quality, IMAGE_QUALITIES)
-  if (quality !== undefined) params.quality = quality
   const resolution = oneOf(raw.resolution, IMAGE_RESOLUTIONS)
   if (resolution !== undefined) params.resolution = resolution
-  const background = oneOf(raw.background, IMAGE_BACKGROUNDS)
-  if (background !== undefined) params.background = background
   const ratio = oneOf(raw.ratio, IMAGE_RATIOS)
   if (ratio !== undefined) params.ratio = ratio
-  const count = countOf(raw.count)
-  if (count !== undefined) params.count = count
   return Object.keys(params).length === 0 ? undefined : params
 }
 
@@ -200,61 +245,38 @@ export function cameraPromptOf(camera: CameraMode | undefined): string {
 }
 
 /**
- * 画质档位的导演指令。`standard` 回 `''`：它是模型的默认行为，多说一个字都是噪音。
+ * 清单内的档位才算数；清单外的（**老记录**里的 `4K`、`1:2` 等）一律按「没设」处理。
  *
- * 画质在生图协议里没有字段——「多细」只能靠话说给模型听。措辞与成片质感强相关，
- * 所以逐字给在这里，而不是让调用方现编。
+ * 这一层不是防御性编程的装饰，而是一条真实的迁移路径：`resolution` / `ratio` 的清单
+ * 收窄过（`4K` 与 1:2 / 2:1 / 5:4 / 4:5 / 9:21 已不在文档的映射表里），而卡片记录是
+ * 持久化的——老卡里那个值仍在，直到用户重设一次参数（`normalizeMediaParams` 只在写入口
+ * 收敛）。把它当成有效档位去查表，轻则发出一个服务端不认的 `size`，重则查表拿到 undefined。
  */
-export function imageQualityPromptOf(quality: ImageQuality | undefined): string {
-  switch (quality) {
-    case 'low':
-      return '，简洁轻量的画面，细节从简'
-    case 'high':
-      return '，高清细腻的画面质感'
-    case 'ultra':
-      return '，超高细节，纹理精细、画质锐利'
-    case 'extreme':
-      return '，极致细节，精微纹理与电影级质感'
-    default:
-      return ''
-  }
+function knownResolution(value: ImageResolution | undefined): ImageResolution | undefined {
+  return value !== undefined && (IMAGE_RESOLUTIONS as readonly string[]).includes(value) ? value : undefined
 }
 
-/**
- * 背景档位的导演指令。`auto` 回 `''`：交给模型自己决定。
- *
- * 协议同样没有背景字段；「透明背景」在文生图里只能是一句指令，成不成要看模型。
- */
-export function imageBackgroundPromptOf(background: ImageBackground | undefined): string {
-  switch (background) {
-    case 'keep':
-      return '，保持画面原有的背景不变'
-    case 'transparent':
-      return '，主体之外的背景完全透明'
-    default:
-      return ''
-  }
+function knownRatio(value: ImageRatio | undefined): ImageRatio | undefined {
+  return value !== undefined && (IMAGE_RATIOS as readonly string[]).includes(value) ? value : undefined
 }
 
 /**
  * 清晰度 + 比例 → 协议的 `size` 字段值。
  *
- * - 只设了清晰度：直接给 token（`'2K'`），协议认识这个词，画幅由模型自定；
- * - 设了比例：换算成**像素宽高** `WxH`——比例是硬约束，token 表达不了 21:9。
- *   以清晰度的基准边长为面积基准（`RESOLUTION_BASE`），宽 = 基准 × √(a/b)、
- *   高 = 基准 × √(b/a)，向 32 对齐（编码器喜欢整块）；没设清晰度按 2K。
- * - 两样都没设：`undefined`，请求体里不写 `size`，完全交给模型。
+ * 三种情形，都照方舟的图片生成 API 文档：
+ * - **只设了清晰度**：直接给档位 token（`'1K'` / `'1.5K'` / `'2K'`）。文档的「方式 1」就是
+ *   这个：画幅由模型结合提示词决定，档位只约束分辨率量级。
+ * - **设了比例**：查 {@link IMAGE_SIZE_TABLE} 换成**像素宽高**——协议里没有独立的 `ratio`
+ *   字段，比例只能这么表达（文档的「方式 2」）。没设清晰度时按文档的默认档位 2K 换算。
+ * - **两样都没设**（含老记录里已不在清单内的值）：`undefined`，请求体里不写 `size`，
+ *   完全交给模型（默认 2K）。
  *
- * 返回 `undefined` 与返回空串是两种失败：前者是「没设」（正常路径），后者不可能是
- * 合法产出——比例解析不出来时宁可退回 token，也不发一个服务端消化不了的值。
+ * 比例在清单内、清晰度是老的 `4K` 时，按默认档位 2K 给像素值——用户要的比例仍然成立，
+ * 只是量级回到文档给的那一档（新的模型根本不支持 4K）。
  */
 export function imageSizeOf(resolution: ImageResolution | undefined, ratio: ImageRatio | undefined): string | undefined {
-  if (ratio === undefined) return resolution
-  const [a, b] = ratio.split(':').map((part) => Number.parseInt(part, 10))
-  if (!Number.isFinite(a) || !Number.isFinite(b) || a <= 0 || b <= 0) return resolution
-  const base = RESOLUTION_BASE[resolution ?? '2K']
-  const align = (value: number): number => Math.max(32, Math.round(value / 32) * 32)
-  const width = align(base * Math.sqrt(a / b))
-  const height = align(base * Math.sqrt(b / a))
-  return `${width}x${height}`
+  const tier = knownResolution(resolution)
+  const shape = knownRatio(ratio)
+  if (shape === undefined) return tier
+  return IMAGE_SIZE_TABLE[tier ?? DEFAULT_IMAGE_RESOLUTION][shape]
 }

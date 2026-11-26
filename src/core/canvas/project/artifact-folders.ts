@@ -48,6 +48,7 @@ import { resolveKindId } from '../../artifact/kind/kind-registry.ts'
 export const ARTIFACT_FOLDERS: Readonly<Record<string, string>> = {
   markdown: 'docs',
   app: 'apps',
+  godot: 'godot',
   design: 'designs',
   image: 'images',
   video: 'videos',

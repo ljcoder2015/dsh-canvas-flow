@@ -9,7 +9,8 @@
  *
  * 所以规则只写一次，四个地方都写 `...mediaSlotOf(record)`。
  */
-import type { MediaParams } from '../../media/editing.ts'
+import { normalizeMediaParams, type MediaParams, type StoredMediaParams } from '../../media/editing.ts'
+import type { CardSize } from './card-size.ts'
 
 /**
  * 卡片选定的生成模型，摊成可展开的片段。
@@ -45,10 +46,26 @@ export function aspectSlotOf(record: { readonly aspect?: number | undefined }): 
  * 是两次独立的写入，落在记录上也是两个独立的字段——合起来等于给「改参数必须重选模型」
  * 这类幽灵行为留门。
  *
- * 归一**不在这里做**：写进来的那一笔已经在 `setMediaParams` 里经过
- * `normalizeMediaParams`（全空即删除），所以这里读到 `undefined` 就只有一种意思——
- * 这张卡没有参数。
+ * 归一在这里**还要再做一次**，因为记录是持久化的：写入口（`setMediaParams`）收窄过一次，
+ * 但清单本身变过（`4K` 与 1:2 / 2:1 / 5:4 / 4:5 / 9:21 已不在文档的映射表里，画质 / 背景 /
+ * 数量整组删掉了），所以一条老记录里仍可能躺着这些值。板面交给浏览器的必须是**当前清单
+ * 里的值**——否则参数面板会拿到一个它认不出的档位，而那张卡片之后每一次设置参数都会把
+ * 它原样带回来。
+ *
+ * 于是这里的参数类型是 `unknown` 而不是 `MediaParams`：存储形状比面板形状宽，这是刻意的
+ * （见 `domain.ts` 里「收窄会让整份域打不开」那段）。
  */
-export function paramsSlotOf(record: { readonly mediaParams?: MediaParams | undefined }): { mediaParams?: MediaParams } {
-  return record.mediaParams === undefined ? {} : { mediaParams: record.mediaParams }
+export function paramsSlotOf(record: { readonly mediaParams?: StoredMediaParams | undefined }): { mediaParams?: MediaParams } {
+  const params = normalizeMediaParams(record.mediaParams)
+  return params === undefined ? {} : { mediaParams: params }
+}
+
+/**
+ * 用户手动缩放后的尺寸，摊成可展开的片段（文本卡的自由缩放）。
+ *
+ * 与 {@link aspectSlotOf} 同一条纪律：没拖过角就不出现，读到 `undefined` 即「按默认或
+ * 产物比例坐」。缩放是用户的一次显式决定，因此只在 `setSize` 里写，这里只负责展开。
+ */
+export function sizeSlotOf(record: { readonly size?: CardSize | undefined }): { size?: CardSize } {
+  return record.size === undefined ? {} : { size: record.size }
 }

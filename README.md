@@ -48,6 +48,7 @@ Search for `dsh-canvas-flow` in the plugin marketplace and click install.
 | **Text** | The agent writes Markdown documents; export as Markdown, plain text, Word, or PDF |
 | **Design** | The agent produces design drafts and makes precise second-pass edits to specific layers. Export as Figma files, images, PDF, or PPT |
 | **App** | The agent writes web application code that runs directly in the DeepSeek Harness client. Pick any element and the agent precisely edits that element's code |
+| **Godot** | One card = one independent Godot project directory, scaffolded on WeChat-minigame best practices (Compatibility renderer, thread-free Web export, ETC2/ASTC). Godot MCP is registered out of the box (`mcp__godot__*` drives an open Godot editor); WeChat minigame export via the godot-minigame plugin. Export the whole project as a zip |
 | **Image** | The agent generates images (Jimeng / Seedream) onto the card's artifact, with image-to-image via reference edges; keep talking in the session to keep iterating. Export the original image, or import one from your machine as the artifact |
 | **Video** | The agent generates short videos (Jimeng / Seedance) with aspect ratio, duration, and resolution controls; a per-minute async task you wait on. Export the original clip, or import one from your machine |
 | **Audio** | The agent generates audio (Doubao `doubao-seed-audio-1-0`): dialogue, sound effects, music, and ambience all go into one prompt; synchronous, up to 120 seconds per call. Export the original file |

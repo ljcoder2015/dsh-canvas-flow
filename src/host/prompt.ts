@@ -80,6 +80,30 @@ const DESIGN_PRESET = [
 ].join(' ')
 
 /**
+ * Godot 预设：一张 Godot 卡的会话，生来就知道的那几件事。
+ *
+ * 与 {@link DESIGN_PRESET} 同一个位置、同一个理由——这是这类卡共有的常识，不该每一轮
+ * 让用户重新讲。四条各堵一个真会发生的错：
+ *
+ * 1. **产物是目录，不是 `project.godot` 一个文件**。卡片绑的是身份文件，但改动落点是
+ *    整个工程（scenes/、scripts/、export_presets.cfg 都在同一份产物里），只改身份文件
+ *    等于什么都没改。
+ * 2. **godot MCP 是操作编辑器的那条路，文件工具是落盘的那条路**。两者不互斥：写脚本、
+ *    改场景文本走文件工具；建节点、试玩、读调试输出走 `mcp__godot__*`——但那些工具
+ *    需要**编辑器开着**，没开的时候说一句怎么开，而不是把失败当成网络问题。
+ * 3. **小游戏工程基线是模板写死的**。Compatibility 渲染器、无线程、ETC2/ASTC、主包
+ *    体积——这些不是建议，是微信小游戏运行时的硬前提；改了就导不出能跑的包。
+ * 4. **别把 `project.godot` 当配置库**。引擎级开关（autoload、物理、输入映射）该在
+ *    编辑器里加，模板只锁与导出形态有关的那几节。
+ */
+const GODOT_PRESET = [
+  'The artifact is the whole Godot project directory — `project.godot` is only its identity file, and the card binds it because that basename is how every Godot tool recognizes a project. Changes land across the folder: `scenes/`, `scripts/`, `export_presets.cfg` are all this same artifact.',
+  'Godot MCP (`mcp__godot__*` tools) operates the **open Godot editor** over WebSocket: building scenes and nodes, running playtests, capturing debug output and screenshots. Ordinary file tools write the files. Neither replaces the other — but the MCP tools need the editor running with the Godot MCP Toolkit plugin enabled ([MCPServer] listening in its dock); when a call fails, say the editor must be open with the toolkit installed and enabled, do not guess at network problems. With several Godot projects open, the editor is picked via `GODOT_MCP_PROJECT_PATH`.',
+  'The scaffold encodes the WeChat-minigame baseline and it is not advisory: the renderer stays `gl_compatibility` (Web export is WebGL 2; no Vulkan), Web export keeps `variant/thread_support=false` and GDScript must not use threads (no SharedArrayBuffer in the minigame runtime), texture compression stays ETC2/ASTC, and the main package has a hard size cap (~4 MB) — large resources go to subpackages or remote CDN. Changing those settings breaks the export, not just performance.',
+  'WeChat minigame export runs through the godot-minigame editor plugin (template auto-matched to the engine version) with the project\'s「Web 小游戏」Web preset; do not invent a second export preset — extend the existing one.',
+].join(' ')
+
+/**
  * 媒体预设：一张图片 / 视频 / 音频卡的会话，生来就知道的那几件事（F2.7）。
  *
  * 与 {@link DESIGN_PRESET} 同一个位置、同一个理由——它们是**这类卡共有的常识**，
@@ -146,6 +170,9 @@ const MEDIA_TOOL: Readonly<Record<string, string>> = {
  * 三元表达式里读不出「一共只有三态」，而它本身是要进判据的（`tests/host/prompt.spec.ts`）。
  */
 function artifactGuidance(kind: string, kindLabel: string, file: string, imageGeneration: boolean): string {
+  if (kind === 'godot') {
+    return `- This is a **Godot** card: the artifact is an independent Godot project directory (${file} is its identity file \`project.godot\`; everything beside it is the same artifact). Write scripts and scenes with the ordinary file tools. ${GODOT_PRESET}`
+  }
   if (kind === 'design') {
     return `- This is a **design** card: the artifact is a scene-graph design document (.design, v2). Do not edit the file with text tools — read the document with \`${TOOL_NAMES.designRead}\` and change it with \`${TOOL_NAMES.designEdit}\` batches. ${DESIGN_PRESET}`
   }

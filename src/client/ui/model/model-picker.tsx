@@ -5,8 +5,10 @@
  *
  * - **对话卡**（文本 / 设计 / 应用）：选的是这段会话下一次请求用哪个模型。读宿主的模型
  *   目录、写会话的选择投影、按类型记住。
- * - **媒体卡**（图片 / 视频 / 音频）：选的是**这张卡由哪个模型生成**。菜单只列这一族的
- *   模型，选择写进卡片记录的 `mediaModel`（`setMediaModel`），**不碰会话**。
+ * - **媒体卡**（图片 / 视频 / 音频）：选的是**这张卡由哪个模型生成**。选择写进卡片记录
+ *   的 `mediaModel`（`setMediaModel`），**不碰会话**。其中**图片卡不读模型目录**：它的
+ *   三档模型写死在 `core/media/image-models.ts`（用户要求），目录只为视频 / 音频的候选
+ *   服务，以及给「这张卡选的是哪个模型」提供显示名。
  *
  * 两处要用同一个控件：卡片控制带底栏（`card-overlay.tsx`）与设计预览的 AI 标签页
  * （`design-panels.tsx`）。两处说的其实是同一句话——「这张卡用哪个模型」——所以只有这
@@ -40,6 +42,7 @@ import {
   seatTarget,
   seatUsable,
 } from './model-seat.ts'
+import { DEFAULT_IMAGE_MODEL, IMAGE_MODELS, imageModelLabel } from '../../../core/media/image-models.ts'
 import type { Translate } from '../locales.ts'
 
 /**
@@ -169,6 +172,13 @@ export function ModelPicker({
    */
   const capability = mediaCapabilityOf(kind)
   const isMedia = capability !== undefined
+  /**
+   * 图片卡的菜单**不读模型目录**：三档写死的模型就是全部候选。
+   *
+   * 判据用能力而不是形态 id，与 `isMedia` 同一条理由（形态 id 可以被别名解析）。
+   * 视频 / 音频仍然从目录里按模型族挑——它们没有写死的名单。
+   */
+  const isImage = capability === 'image'
 
   // 记录被别处改过（改名、换机器打开板面）时跟上：这一笔的真相在卡片记录里。
   useEffect(() => {
@@ -187,7 +197,11 @@ export function ModelPicker({
   // The catalog is loaded on mount, not on first open: the label needs a name
   // for the card's model before the menu is ever consulted. The shared cache
   // makes every later card free.
+  //
+  // 图片卡不读目录（菜单与标签都来自写死的名单），所以连请求都不发：一次失败的目录
+  // 加载会把一句与图片卡无关的错误摆进它的菜单里。
   useEffect(() => {
+    if (isImage) return
     let cancelled = false
     loadCatalog(bridge)
       .then((value) => {
@@ -199,7 +213,7 @@ export function ModelPicker({
     return () => {
       cancelled = true
     }
-  }, [bridge])
+  }, [bridge, isImage])
 
   // Read the session's own projection. It is the only face that can say what
   // the next request will actually use, so the label is read from it rather
@@ -241,7 +255,9 @@ export function ModelPicker({
   useEffect(() => {
     if (catalog === undefined || projectId === '' || cardId === '' || seededCards.has(cardId)) return
     if (isMedia) {
-      if (chosenMedia !== undefined) return
+      // 图片卡的默认模型是写死的（`DEFAULT_IMAGE_MODEL`），不需要「按类型记住」再补种：
+      // 补种会往每一张新图片卡里写一条记录，而那个值恰好就是默认值。
+      if (isImage || chosenMedia !== undefined) return
       const remembered = recallModel(kind, catalog, { media: true })
       if (remembered === undefined) return
       seededCards.add(cardId)
@@ -266,7 +282,7 @@ export function ModelPicker({
       .then(() => setSeat({ status: 'chosen', choice: remembered }))
       .catch((seedError: unknown) => setError(seedError instanceof Error ? seedError.message : String(seedError)))
       .finally(() => setBusy(false))
-  }, [seat, catalog, kind, projectId, cardId, bridge, isMedia, chosenMedia])
+  }, [seat, catalog, kind, projectId, cardId, bridge, isMedia, isImage, chosenMedia])
 
   /**
    * 选一个模型。
@@ -287,7 +303,9 @@ export function ModelPicker({
       bridge
         .setMediaModel(projectId, cardId, model.id)
         .then(() => {
-          rememberModel(kind, choice)
+          // 图片卡没有「类型记忆」这一层可回读（菜单是写死的三项），写进去只会多一份
+          // 永远不会被读到的记录。视频 / 音频照旧。
+          if (!isImage) rememberModel(kind, choice)
           setChosenMedia(model.id)
           setOpen(false)
         })
@@ -315,8 +333,9 @@ export function ModelPicker({
    * What the label may state.
    *
    * 对话卡：会话自己的选择，或者——投影确认「还没选过」之后——下一次请求会从哪个模型
-   * 起步（先是类型记忆，然后是部署默认）。媒体卡：记录里那个 id，没有就是**「自动」**
-   * ——那是个诚实的词：生成时会按模型族去配置里挑一个。
+   * 起步（先是类型记忆，然后是部署默认）。图片卡：记录里那个 id，没有就是**写死的默认
+   * 模型**（生成时用的就是它，所以标签说的是一件真事）。视频 / 音频：记录里那个 id，
+   * 没有就是「自动」——生成时会按模型族去配置里挑一个。
    */
   const shown =
     isMedia
@@ -326,10 +345,13 @@ export function ModelPicker({
         : seat.status === 'none'
           ? (recallModel(kind, catalog) ?? catalog?.default)
           : undefined
-  const label = isMedia
-    ? chosenMedia === undefined
+  const mediaLabel = isImage
+    ? (imageModelLabel(chosenMedia) ?? (chosenMedia === undefined ? imageModelLabel(DEFAULT_IMAGE_MODEL) : chosenMedia))
+    : chosenMedia === undefined
       ? t('canvas.composer.modelAuto')
       : nameById(catalog, chosenMedia)
+  const label = isMedia
+    ? (mediaLabel ?? '')
     : shown === undefined
       ? t('canvas.composer.model')
       : modelName(catalog, shown)
@@ -363,16 +385,36 @@ export function ModelPicker({
       {open ? (
         <div className="dsh-canvas-menu is-raised dsh-canvas-modelmenu">
           {error !== '' ? <span className="dsh-canvas-composer-menuempty">{error}</span> : null}
-          {error === '' && catalog === undefined ? (
+          {error === '' && catalog === undefined && !isImage ? (
             <span className="dsh-canvas-composer-menuempty">{t('canvas.composer.modelLoading')}</span>
           ) : null}
-          {error === '' && isMedia ? (
+          {error === '' && isImage ? (
+            <span className="dsh-canvas-composer-menunote">{t('canvas.composer.modelImageNote')}</span>
+          ) : null}
+          {error === '' && isMedia && !isImage ? (
             <span className="dsh-canvas-composer-menunote">{t('canvas.composer.modelMediaNote')}</span>
           ) : null}
           {error === '' && mediaSeat ? (
             <span className="dsh-canvas-composer-menunote">{t('canvas.composer.modelMediaSeat')}</span>
           ) : null}
-          {catalog?.groups.map((group) => {
+          {isImage ? (
+            <div>
+              <div className="dsh-canvas-modelgroup">{t('canvas.composer.modelImageGroup')}</div>
+              {IMAGE_MODELS.map((model) => (
+                <button
+                  className="dsh-canvas-row"
+                  data-current={chosenMedia === model.id ? 'true' : 'false'}
+                  disabled={busy}
+                  key={model.id}
+                  title={model.id}
+                  onClick={() => pick('', { id: model.id, name: model.label })}
+                >
+                  {model.label}
+                </button>
+              ))}
+            </div>
+          ) : null}
+          {!isImage ? catalog?.groups.map((group) => {
             // 两种卡各列各的：对话卡滤掉生成模型（选中即崩），媒体卡只列这一族的。
             const models = isMedia ? mediaSeatCandidates(kind, group.models) : seatCandidates(group.models)
             return (
@@ -406,7 +448,7 @@ export function ModelPicker({
                 )}
               </div>
             )
-          })}
+          }) : null}
         </div>
       ) : null}
     </span>

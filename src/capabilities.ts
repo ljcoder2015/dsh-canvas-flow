@@ -92,7 +92,11 @@ export interface GenerateImageRequest {
    *
    * 空 = 没选过，交给配置里第一个对得上模型族的模型（`pickMediaRoute`）。给了就必须
    * 用这个：用户在卡片上选的是**生成模型**，替它换一个会让「我明明选了 pro」变成
-   * 一句无法验证的怀疑。实现侧找不到这个 id 时应当**如实报错**，而不是悄悄回退。
+   * 一句无法验证的怀疑。
+   *
+   * 图片卡不给空：它的三档模型写死在 `core/media/image-models.ts`，调用方把
+   * `DEFAULT_IMAGE_MODEL` 也一起交下来。实现侧**按模型族找路线、按这个 id 发模型**——
+   * 那个 id 不在部署的模型配置里不是错误，因为配置只回答「请求发到哪儿、用哪把 key」。
    */
   model?: string
 }

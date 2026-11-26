@@ -21,8 +21,13 @@
  */
 export type WheelOwner = 'zoom' | 'self' | 'board'
 
-/** 画布以内、自己会滚的几处：提示词正文、`@` 候选菜单、模型菜单。 */
-export const SELF_SCROLLING = '.dsh-canvas-promptbox-field,.dsh-canvas-refmenu,.dsh-canvas-modelmenu'
+/**
+ * 画布以内、自己会滚的几处：提示词正文、`@` 候选菜单、模型菜单，以及文本卡的开源
+ * 编辑器（`.w-md-editor-area` 是它的滚动容器，`.w-md-editor-preview` 是右侧实时预览）。
+ * 编辑器长在卡片里、因而仍在画布表面这一层；少了这几条，在编辑器里滚轮会被画布
+ * 当成平移接走（`preventDefault` 把编辑器自己的滚动也一并Cancel掉）。
+ */
+export const SELF_SCROLLING = '.dsh-canvas-promptbox-field,.dsh-canvas-refmenu,.dsh-canvas-modelmenu,.w-md-editor-area,.w-md-editor-preview'
 
 /**
  * 这一滚归谁。

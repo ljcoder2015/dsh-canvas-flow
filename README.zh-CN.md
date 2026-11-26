@@ -47,6 +47,7 @@
 | **文本** | Agent 生成 Markdown 文档，支持导出 Markdown 文档、纯文本本文档、Word 文档、PDF 文档 |
 | **设计** | Agent 生成设计稿， Agent 精确二次修改指定图层。可导出 Figma 文件、图片、PDF、PPT |
 | **应用** | Agent 生成 web 应用代码，支持直接在 DeepSeek Harness 客户端运行。支持指定元素， Agent 精确二次修改指定元素的代码。 |
+| **Godot** | 一张卡 = 一个独立的 Godot 项目目录，按微信小游戏工程最佳实践脚手架（Compatibility 渲染器 / 无线程 Web 导出 / ETC2-ASTC）。godot MCP 已内置注册（`mcp__godot__*` 操作打开着的 Godot 编辑器），微信小游戏导出走 godot-minigame 插件。可导出整份工程 zip |
 | **图片** | Agent 生成画面（即梦 / Seedream），落在卡片产物上，支持图生图；会话里接着说就接着改。可导出原图，也可从本机导入一张当产物 |
 | **视频** | Agent 生成短片（即梦 / Seedance），可给比例、时长、分辨率；按分钟计的异步任务，等它跑完。可导出原片，也可从本机导入一段 |
 | **音频** | Agent 生成音频（豆包 `doubao-seed-audio-1-0`）：对白、音效、配乐、环境声写进一条 prompt；同步返回，单次最长 120 秒。可导出原文件 |

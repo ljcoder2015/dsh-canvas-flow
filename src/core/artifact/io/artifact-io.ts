@@ -31,6 +31,7 @@ import { dirnameOf, isEntryPage } from '../../canvas/card/card-name.ts'
 import { isArtifactFolder } from '../../canvas/project/artifact-folders.ts'
 import { BUNDLE_DEPTH_LIMIT, BUNDLE_ENTRY_BYTES_LIMIT, bundleAdmits, bundleSkipped, bundleTarget, type BundleLedger } from './bundle.ts'
 import { injectPreviewLinkGuard, inlineWebAppAssets, webAppAssetRefs, webappFiles } from '../kind/webapp.ts'
+import { godotFiles } from '../kind/godot.ts'
 import { injectPreviewPicker } from '../kind/preview-picker.ts'
 import { decodeDesignFile, designDigest, encodeDesignFile, type DesignGraph } from '../design/document.ts'
 import { MEDIA_MIME, mediaMimeOf } from '../../media/mime.ts'
@@ -431,6 +432,28 @@ export class ArtifactIo {
     // 应用目录现在落在 `apps/` 下（F1.13）：`apps/应用1` 这一层在第一次写之前并不存在。
     await this.ensureFolder(root, dirnameOf(folder), signal)
     for (const file of webappFiles(title)) {
+      const target = await this.ctx.fs.resolve(`${folder}/${file.path}`, { cwd: root, signal })
+      await this.ctx.fs.writeText(target, file.content, undefined, signal, this.policyFor(root))
+    }
+  }
+
+  /**
+   * Write a Godot project scaffold into a fresh folder under the project root (Godot 节点).
+   *
+   * The webapp scaffold's sibling for a game project: manifest-equivalent first
+   * (`project.godot`, the kind evidence — a crash mid-scaffold still leaves a
+   * folder that reads as a Godot project), then the scene, script, export
+   * preset and docs. `scenes/` and `scripts/` are nested inside the project
+   * folder, so `ensureFolder` runs for the parent only — `fs.resolve` + write
+   * create the nested directories the same way the webapp scaffold relies on
+   * the seam for its flat files.
+   * The caller owns collision handling; this method overwrites nothing it did
+   * not just decide to create.
+   */
+  async writeGodotScaffold(root: string, folder: string, title: string, signal?: AbortSignal): Promise<void> {
+    // Godot 项目目录落在 `godot/` 下（F1.13）：`godot/项目1` 这一层第一次写之前并不存在。
+    await this.ensureFolder(root, dirnameOf(folder), signal)
+    for (const file of godotFiles(title)) {
       const target = await this.ctx.fs.resolve(`${folder}/${file.path}`, { cwd: root, signal })
       await this.ctx.fs.writeText(target, file.content, undefined, signal, this.policyFor(root))
     }

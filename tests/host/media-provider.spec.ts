@@ -252,6 +252,38 @@ describe('媒体编辑台参数真的进了请求体（假 fetch 真发一次）
   })
 })
 
+describe('写死的图片模型与部署配置的关系', () => {
+  /**
+   * 图片卡的三档模型写死在插件里（`core/media/image-models.ts`），DSH 模型配置只回答
+   * 「请求发到哪儿、用哪把 key」。所以「配置里没列这个模型」不是错误——按模型族挑一条
+   * 路线，把要发的模型换成卡片上选的那一个。
+   */
+  it('模型 id 不在配置里也照发：路线按模型族挑，模型 id 用卡片上那一个', async () => {
+    // 默认 SETTINGS 只声明了 pro；这里点的是 5.5——正是「配置没列全」的那种情况。
+    const calls = stubFetch([{ data: [{ b64_json: 'AAAA' }] }])
+    const provider = new MediaProvider(face() as never, OPTIONS)
+    await provider.capabilities().generateImage!(
+      { project: { root } as never, file: 'out.png', prompt: 'p', model: 'doubao-seedream-5-5-261028' },
+      undefined,
+    )
+    expect(calls[0]?.url).toBe('https://ark.cn-beijing.volces.com/api/v3/images/generations')
+    const body = calls[0]?.body as Record<string, unknown>
+    expect(body['model']).toBe('doubao-seedream-5-5-261028')
+    // 水印是产品决定（不是用户参数）：每张图都明说不带。
+    expect(body['watermark']).toBe(false)
+  })
+
+  it('视频不做这个回落：写死的名单只有图片有', async () => {
+    const provider = new MediaProvider(face() as never, OPTIONS)
+    await expect(
+      provider.capabilities().generateVideo!(
+        { project: { root } as never, file: 'clip.mp4', prompt: 'p', model: 'doubao-seedance-9-9' },
+        undefined,
+      ),
+    ).rejects.toThrow(/不在 DSH 模型配置里/)
+  })
+})
+
 describe('图片路线可用性（v1.92 图文）', () => {
   it('配置里有 seedream 路线就是 ready，没有就不是', () => {
     expect(new MediaProvider(face() as never, OPTIONS).imageRouteReady()).toBe(true)

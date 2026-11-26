@@ -236,11 +236,26 @@ describe('过滤接在真机上', () => {
     expect(text).not.toMatch(/group\.models\.map/)
   })
 
-  it('媒体卡的「自动」是个词，不是空白——它说的是「生成时按模型族去配置里挑」', () => {
+  it('视频 / 音频卡的「自动」是个词，不是空白——它说的是「生成时按模型族去配置里挑」', () => {
     const text = read(PICKER)
     expect(text).toContain("t('canvas.composer.modelAuto')")
     // 没有选择时不能回落到会话那套标签：那会把「部署默认的对话模型」写在图片卡上。
-    expect(text).toMatch(/isMedia\s*\?\s*chosenMedia === undefined/)
+    expect(text).toMatch(/chosenMedia === undefined\s*\?\s*t\('canvas.composer.modelAuto'\)/)
+  })
+
+  /**
+   * **图片卡不读模型目录**：三档模型写死在 `core/media/image-models.ts`（用户要求）。
+   *
+   * 这一条同时钉住两件事：菜单来自那份名单（不是 `group.models`），以及没选过时标签
+   * 显示的是**真的会被用到的**默认模型（`DEFAULT_IMAGE_MODEL`）——不是「自动」。
+   */
+  it('图片卡：菜单是写死的三项，没选过就显示默认模型', () => {
+    const text = read(PICKER)
+    expect(text).toContain('IMAGE_MODELS.map(')
+    expect(text).toContain('imageModelLabel(DEFAULT_IMAGE_MODEL)')
+    expect(text).toContain("pick('', { id: model.id, name: model.label })")
+    // 图片卡连目录都不加载：一个与它无关的目录错误不该出现在它的菜单里。
+    expect(text).toMatch(/if \(isImage\) return/)
   })
 
   it('对话卡选错时不静默：读得出来，也说得出口', () => {

@@ -77,9 +77,14 @@ export function mediaCapabilityOf(kind: string): MediaCapability | undefined {
 /**
  * 媒体卡的菜单里该列哪些模型：**只有这个能力族的**。
  *
- * 图片卡列 seedream 那一族、视频卡列 seedance 那一族、音频卡列 tts 那一族。判据与挑
- * 生成路线共用同一份模型族指纹（`mediaCapabilitiesOf`）——两处各写一份名单，就是「加一种
- * 模型时有一处认不出来」的老剧本，而那次的表现是**菜单里少一项**，不报错。
+ * 视频卡列 seedance 那一族、音频卡列 tts 那一族。判据与挑生成路线共用同一份模型族指纹
+ * （`mediaCapabilitiesOf`）——两处各写一份名单，就是「加一种模型时有一处认不出来」的
+ * 老剧本，而那次的表现是**菜单里少一项**，不报错。
+ *
+ * **图片卡不走这里**：它的三档模型写死在 `core/media/image-models.ts`（用户要求），
+ * 菜单与目录无关，所以图片卡在 `model-picker.tsx` 里走另一支。这个函数对 `image` 仍然
+ * 答得出来（按模型族过滤），那是给「目录里有什么」这类只读问题用的——比如测试与将来的
+ * 诊断；它不再是图片卡菜单的真源。
  *
  * 非媒体卡调用它得到空数组：那说明调用方问错了问题（对话卡该问 {@link seatCandidates}）。
  */

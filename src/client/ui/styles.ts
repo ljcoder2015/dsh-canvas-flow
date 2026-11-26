@@ -211,14 +211,65 @@ body[data-ds-dark-theme] .dsh-canvas-root{
   border:1px solid var(--dsh-mid);border-radius:4px;outline:none;
   -webkit-user-select:text;user-select:text}
 .dsh-canvas-card-namefield:focus{border-color:var(--dsh-breeze)}
-/* 卡面的「发布」钮（v1.93，文本卡独有）：平时隐形，hover / 选中显形——画布上
-   每张卡都顶着按钮会吵；它不是常用操作，是「写完了要发」那一刻的入口。 */
-.dsh-canvas-card-publish{flex:none;width:20px;height:20px;padding:0;border:none;border-radius:5px;
-  background:var(--dsh-soft);font:12px/20px var(--dsh-font);color:var(--dsh-fg-2);cursor:pointer;
-  opacity:0;transition:opacity .12s}
-.dsh-canvas-card:hover .dsh-canvas-card-publish,.dsh-canvas-card.is-selected .dsh-canvas-card-publish,
-.dsh-canvas-card-publish:focus-visible{opacity:1}
-.dsh-canvas-card-publish:hover{background:var(--dsh-breeze);color:var(--dsh-on-accent)}
+/* 文本卡头部的编辑钮：平时淡到看不见，hover / 选中才显形——它不是常用操作，
+   是「这张卡我要直接改字」那一刻的入口。指针自己吃掉，免得按下变成拖卡片。 */
+.dsh-canvas-card-editbtn{flex:none;width:18px;height:18px;padding:0;border:none;border-radius:5px;
+  background:var(--dsh-soft);font:12px/18px var(--dsh-font);color:var(--dsh-fg-2);cursor:pointer;opacity:0;transition:opacity .12s}
+.dsh-canvas-card:hover .dsh-canvas-card-editbtn,.dsh-canvas-card.is-selected .dsh-canvas-card-editbtn,
+.dsh-canvas-card-editbtn:focus-visible,.dsh-canvas-card.is-editing .dsh-canvas-card-editbtn{opacity:1}
+.dsh-canvas-card-editbtn:hover{background:var(--dsh-breeze);color:var(--dsh-on-accent)}
+/* 文本卡右下角的缩放把柄：两条短线画出「从这里拖」；hover / 选中显形，
+   指针事件留给它自己（拖角不能顺手把整张卡拖走）。 */
+.dsh-canvas-card-resize{position:absolute;right:0;bottom:0;width:16px;height:16px;z-index:3;
+  border-right:2px solid var(--dsh-fg-3);border-bottom:2px solid var(--dsh-fg-3);
+  border-bottom-right-radius:var(--dsh-card-inner-r);cursor:nwse-resize;opacity:0;transition:opacity .12s}
+.dsh-canvas-card:hover .dsh-canvas-card-resize,.dsh-canvas-card.is-selected .dsh-canvas-card-resize{opacity:.75}
+.dsh-canvas-card-resize:hover{opacity:1;border-color:var(--dsh-breeze)}
+/* 就地编辑：左源码、右实时预览，同屏同高，中间一道发丝分隔。卡片整体是
+   user-select:none，两个窗格都要把文本选择要回来，否则选不中正在写的字。 */
+.dsh-canvas-card-edit{display:flex;width:100%;height:100%;min-height:0;box-sizing:border-box;gap:6px;position:relative}
+.dsh-canvas-card-edit-source{flex:1 1 50%;min-width:0;box-sizing:border-box;margin:0;padding:4px 6px;resize:none;
+  border:1px solid var(--dsh-mid);border-radius:4px;background:var(--dsh-surface);color:var(--dsh-fg);
+  font:11px/15px var(--dsh-mono);outline:none;-webkit-user-select:text;user-select:text}
+.dsh-canvas-card-edit-source:focus{border-color:var(--dsh-breeze)}
+.dsh-canvas-card-edit-preview{flex:1 1 50%;min-width:0;box-sizing:border-box;overflow:auto;padding:4px 6px;
+  border:1px solid var(--dsh-hairline);border-radius:4px;background:var(--dsh-card);
+  font:11px/15px var(--dsh-font);color:var(--dsh-fg-3);-webkit-user-select:text;user-select:text}
+.dsh-canvas-card-edit-preview>*:first-child{margin-top:0}
+.dsh-canvas-card-edit-preview p{margin:0 0 3px}
+.dsh-canvas-card-edit-preview a{color:var(--dsh-breeze)}
+.dsh-canvas-card-edit-preview img{display:block;max-width:100%;height:auto;margin:0 0 4px;border-radius:4px}
+.dsh-canvas-card-edit-error{flex:none;margin-bottom:4px;padding:2px 5px;border-radius:4px;
+  background:var(--dsh-slot);color:var(--dsh-sunset);font:10px/14px var(--dsh-font)}
+/* ── 开源编辑器（@uiw/react-md-editor）在卡上 / 全屏 ──────────────────────
+   编辑器本体只管编辑与实时预览；这里的壳负责两件画布自己的事：右上角放大钮，以及
+   全屏时铺满视口的那一层。编辑区里的指针由编辑器截断，工具条与边框留给卡片拖拽。 */
+.dsh-canvas-mdeditor{position:relative;width:100%;height:100%;min-height:0;box-sizing:border-box}
+.dsh-canvas-mdeditor-max{position:absolute;top:3px;right:4px;z-index:5;width:20px;height:20px;padding:0;
+  border:none;border-radius:5px;background:var(--dsh-soft);color:var(--dsh-fg-2);cursor:pointer;
+  font:13px/20px var(--dsh-font)}
+.dsh-canvas-mdeditor-max:hover{background:var(--dsh-breeze);color:var(--dsh-on-accent)}
+.dsh-canvas-mdeditor .w-md-editor{box-shadow:none;border-color:var(--dsh-hairline);background:var(--dsh-card)}
+.dsh-canvas-mdeditor .w-md-editor-toolbar{min-height:24px;padding:2px 4px;background:var(--dsh-card);
+  border-bottom-color:var(--dsh-hairline)}
+.dsh-canvas-mdeditor .w-md-editor-toolbar li>button{color:var(--dsh-fg-2)}
+.dsh-canvas-mdeditor .w-md-editor-text{color:var(--dsh-fg)}
+.dsh-canvas-mdeditor .w-md-editor-preview{background:var(--dsh-card);color:var(--dsh-fg-2)}
+.dsh-canvas-mdeditor-preview{font:11px/15px var(--dsh-font);padding:4px 8px}
+.dsh-canvas-mdeditor-preview>*:first-child{margin-top:0}
+.dsh-canvas-mdeditor-preview p{margin:0 0 3px}
+.dsh-canvas-mdeditor-preview img{max-width:100%;height:auto;border-radius:4px;margin:0 0 4px}
+.dsh-canvas-mdeditor-full{position:fixed;inset:0;z-index:10000;display:flex;flex-direction:column;
+  padding:12px 16px 16px;box-sizing:border-box;
+  /* portal 在 document.body 上，靠 dsh-canvas-root 类把主题变量带过来；兜底值保证
+     即使变量没落到（宿主改了结构），也是一张不透明的纸而不是透明玻璃。 */
+  background:var(--dsh-surface,#EBEEF2);color:var(--dsh-fg,#1A1A1A)}
+.dsh-canvas-mdeditor-full-head{flex:none;display:flex;align-items:center;gap:10px;padding:0 0 10px;
+  font:600 13px/20px var(--dsh-font);color:var(--dsh-fg)}
+.dsh-canvas-mdeditor-full-head .dsh-canvas-chipbtn{margin-left:auto}
+.dsh-canvas-mdeditor-full .dsh-canvas-mdeditor{flex:1 1 auto;min-height:0}
+.dsh-canvas-mdeditor-full .w-md-editor-text-pre>code,.dsh-canvas-mdeditor-full .w-md-editor-text-input{
+  font:13px/22px var(--dsh-mono)}
 .dsh-canvas-card-preview{flex:1 1 auto;min-height:0;box-sizing:border-box;padding:0 10px 8px;overflow:hidden;background:var(--dsh-card);
   border-bottom-left-radius:var(--dsh-card-inner-r);border-bottom-right-radius:var(--dsh-card-inner-r)}
 .dsh-canvas-card-preview-line{font:11px/16px var(--dsh-mono);color:var(--dsh-fg-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -499,23 +550,14 @@ body[data-ds-dark-theme] .dsh-canvas-root{
   font:11px/16px var(--dsh-mono);color:var(--dsh-breeze)}
 .dsh-canvas-viewer-note{flex:1 1 auto;display:flex;align-items:center;justify-content:center;padding:24px;
   color:var(--dsh-fg-3);font:13px/20px var(--dsh-font);text-align:center}
-/* 文本节点的编辑面：编辑区就是整块画布面积——预览与编辑是同一弹窗的两种尺寸。 */
-.dsh-canvas-viewer-editor{flex:1 1 auto;min-height:0;box-sizing:border-box;width:100%;padding:18px 24px;resize:none;
-  border:none;outline:none;background:transparent;color:var(--dsh-fg);
+/* 文本节点的编辑面：**编辑预览一体**——左边等宽源码，右边实时渲染，同屏同高。
+   中间一道发丝分隔；两块各自滚动，写字不会把预览顶走，看预览也不打断光标。 */
+.dsh-canvas-editor-split{flex:1 1 auto;min-height:0;display:flex;align-items:stretch;min-width:0}
+.dsh-canvas-viewer-editor{flex:1 1 50%;min-width:0;min-height:0;box-sizing:border-box;padding:18px 20px;resize:none;
+  border:none;border-right:1px solid var(--dsh-hairline);outline:none;background:transparent;color:var(--dsh-fg);
   font:13px/22px var(--dsh-mono);tab-size:2}
+.dsh-canvas-editor-live{flex:1 1 50%;min-width:0;min-height:0;overflow:auto}
 .dsh-canvas-viewer-status{font:500 11px/16px var(--dsh-font);color:var(--dsh-fg-3);letter-spacing:.4px}
-/* 预览 / 编辑是一条**单选组**，不是一枚标签会翻转的按钮：底槽凹进（slot 面 + 发丝边），
-   选中的那一半落成实心拇指（mid 面 + 白字）。旧写法按钮上写的是**另一面**的名字，
-   想知道「现在在哪一面」得反推；单选组把这件事直接画出来。
-   两半等宽（min-width），所以点的时候指头不用跟着字的宽度挪。 */
-.dsh-canvas-modeswitch{display:inline-flex;flex:none;align-items:center;gap:2px;height:24px;box-sizing:border-box;
-  padding:2px;border:1px solid var(--dsh-hairline);border-radius:999px;background:var(--dsh-slot)}
-.dsh-canvas-modeswitch-opt{display:inline-flex;align-items:center;justify-content:center;height:18px;
-  min-width:48px;padding:0 10px;border:none;border-radius:999px;background:transparent;cursor:pointer;
-  font:500 11px/18px var(--dsh-font);letter-spacing:.4px;color:var(--dsh-fg-3)}
-.dsh-canvas-modeswitch-opt:hover{color:var(--dsh-fg)}
-.dsh-canvas-modeswitch-opt[aria-checked=true]{background:var(--dsh-mid);color:var(--dsh-fg)}
-.dsh-canvas-modeswitch-opt:focus-visible{outline:1px solid var(--dsh-breeze);outline-offset:1px}
 /* ── 元素选择（F3.14） ────────────────────────────────────────────────────
    按下工具按钮之后发生的事分两层：页面里那层由 host 注入的探针画（它才看得见页面），
    弹窗这层由这里画（它才拿得到画布主题）。两层的颜色同源——都是 breeze。 */
@@ -1099,108 +1141,6 @@ body[data-ds-dark-theme] .dsh-canvas-root{
 
 /* ── folder picker ──────────────────────────────────────────────────────── */
 .dsh-canvas-scrim{position:absolute;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:16px;z-index:5}
-/* 发布页（v1.95）：**独立页面**，铺满画布这个 tab——左平台、右编辑器、顶部导航。
-   从 v1.93 的浮层面板改过来：发布是一件「离开画布去干活」的事，浮层里塞不下
-   编辑器；页面还给了账号管理一个真正的位置。 */
-.dsh-canvas-publish-page{position:absolute;inset:0;z-index:30;display:flex;flex-direction:column;
-  background:var(--dsh-surface);color:var(--dsh-fg);font:12px/19px var(--dsh-font);min-width:0;min-height:0}
-.dsh-canvas-publish-nav{display:flex;align-items:center;gap:10px;flex:none;padding:10px 16px;
-  border-bottom:1px solid var(--dsh-hairline);background:var(--dsh-card)}
-.dsh-canvas-publish-nav-title{font:600 14px/20px var(--dsh-font);color:var(--dsh-fg)}
-.dsh-canvas-publish-nav-file{font:11px/16px var(--dsh-mono);color:var(--dsh-fg-3);
-  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.dsh-canvas-publish-body{flex:1;display:flex;min-height:0;min-width:0}
-/* 正文图片条（v2.05）：平台编辑器不收正文内嵌的图，位图粘贴才是通用路——每张图
-   一枚缩略图加一枚复制钮，用户去编辑器对应位置贴，平台自己传图床。横滑，图多不挤版。 */
-.dsh-canvas-publish-images{flex:none;padding:8px 16px;border-bottom:1px solid var(--dsh-hairline);background:var(--dsh-card)}
-.dsh-canvas-publish-images-hint{display:block;font:11px/17px var(--dsh-font);color:var(--dsh-fg-3)}
-.dsh-canvas-publish-images-row{display:flex;gap:12px;margin-top:6px;overflow-x:auto;padding-bottom:2px}
-.dsh-canvas-publish-image{flex:none;margin:0;display:flex;flex-direction:column;gap:4px;align-items:flex-start}
-.dsh-canvas-publish-image img{display:block;width:96px;height:64px;object-fit:cover;border-radius:6px;
-  border:1px solid var(--dsh-hairline);background:var(--dsh-soft)}
-.dsh-canvas-publish-side{width:176px;flex:none;display:flex;flex-direction:column;gap:4px;padding:12px 10px;
-  border-right:1px solid var(--dsh-hairline);background:var(--dsh-card);overflow:auto}
-.dsh-canvas-publish-side-title{padding:0 4px 6px;font:600 11px/16px var(--dsh-font);color:var(--dsh-fg-3);
-  letter-spacing:.04em;text-transform:uppercase}
-.dsh-canvas-publish-side-item{display:flex;align-items:center;gap:6px;padding:8px 10px;border-radius:8px;
-  border:1px solid transparent;background:transparent;font:500 12px/18px var(--dsh-font);color:var(--dsh-fg-2);
-  cursor:pointer;text-align:left}
-.dsh-canvas-publish-side-item:hover{background:var(--dsh-soft)}
-.dsh-canvas-publish-side-item.is-on{background:var(--dsh-hl);border-color:var(--dsh-hl-edge);color:var(--dsh-fg)}
-.dsh-canvas-publish-side-count{font:11px/16px var(--dsh-mono);color:var(--dsh-fg-3)}
-.dsh-canvas-publish-main{flex:1;display:flex;flex-direction:column;min-width:0;min-height:0}
-.dsh-canvas-publish-toolbar{display:flex;align-items:center;gap:10px;flex:none;padding:8px 16px;
-  border-bottom:1px solid var(--dsh-hairline);background:var(--dsh-card)}
-.dsh-canvas-publish-editor{flex:1;overflow:auto;padding:20px;display:flex;justify-content:center;align-items:flex-start}
-.dsh-canvas-publish-platform-name{font:600 12px/18px var(--dsh-font);color:var(--dsh-fg);flex:none}
-.dsh-canvas-publish-chars{font:11px/16px var(--dsh-mono);color:var(--dsh-fg-3);flex:none}
-.dsh-canvas-publish-hint{font:11px/16px var(--dsh-font);color:var(--dsh-fg-3)}
-.dsh-canvas-publish-over{font:11px/16px var(--dsh-font);color:#c26a1f}
-.dsh-canvas-publish-note{margin:6px 0 0;font:11px/17px var(--dsh-font);color:var(--dsh-fg-3)}
-.dsh-canvas-publish-note.is-ok{color:var(--dsh-fg)}
-.dsh-canvas-publish-note a{color:var(--dsh-breeze);text-decoration:none}
-.dsh-canvas-publish-note a:hover{text-decoration:underline}
-.dsh-canvas-publish-foot-note{margin:0;padding:6px 16px 12px;background:var(--dsh-surface)}
-.dsh-canvas-publish-inline{display:flex;align-items:center;gap:5px;font:11px/16px var(--dsh-font);color:var(--dsh-fg-3)}
-/* 阅读预览（v2.00）：预览对的是**读者在那家平台上看到的那一版**，不是「粘进编辑器
-   的内联样式版」——字号、行距、段距、链接色、正文宽都按平台自己的阅读页来。版式数据
-   在 platforms.ts 的 reader 上（readerVars 产出一组 --rd-*），这里只描述「正文怎么排」，
-   值一律走变量。白底是**文档预览**的语义、不是面板 chrome，所以这里刻意不用主题令牌：
-   暗色下它也该是白的。（本文件是模板字符串：注释里不许出现反引号。） */
-.dsh-canvas-publish-stage{display:flex;flex-direction:column;flex:none;width:min(var(--rd-width,720px),100%);min-height:100%}
-.dsh-canvas-publish-skin{flex:none;margin:0;padding:0 2px 6px;font:11px/16px var(--dsh-font);color:var(--dsh-fg-3)}
-.dsh-canvas-publish-read{flex:1;box-sizing:border-box;width:100%;min-height:100%;padding:var(--rd-pad,28px 30px);
-  border-radius:10px;border:1px solid var(--dsh-hairline);background:#ffffff;
-  font-family:var(--rd-font,var(--dsh-font));font-size:var(--rd-size,15px);line-height:var(--rd-line,1.8);
-  color:var(--rd-color,#333333);overflow-wrap:break-word;-webkit-font-smoothing:antialiased}
-.dsh-canvas-publish-read>:first-child{margin-top:0}
-.dsh-canvas-publish-read p{margin:0 0 var(--rd-gap,16px);font-size:var(--rd-size,15px);
-  line-height:var(--rd-line,1.8);color:var(--rd-color,#333333)}
-.dsh-canvas-publish-read h1,.dsh-canvas-publish-read h2,.dsh-canvas-publish-read h3,.dsh-canvas-publish-read h4{
-  margin:var(--rd-gap,16px) 0 var(--rd-gap-sm,9px);color:var(--rd-heading,#1a1a1a);font-weight:600;line-height:1.45}
-.dsh-canvas-publish-read h1{font-size:calc(var(--rd-size,15px) + 5px)}
-.dsh-canvas-publish-read h2{font-size:calc(var(--rd-size,15px) + 2px)}
-.dsh-canvas-publish-read h3{font-size:calc(var(--rd-size,15px) + 1px)}
-.dsh-canvas-publish-read h4{font-size:var(--rd-size,15px)}
-.dsh-canvas-publish-read ul,.dsh-canvas-publish-read ol{margin:0 0 var(--rd-gap,16px);padding-left:1.4em;
-  font-size:var(--rd-size,15px);line-height:var(--rd-line,1.8);color:var(--rd-color,#333333)}
-.dsh-canvas-publish-read li{margin:0 0 4px}
-.dsh-canvas-publish-read blockquote{margin:0 0 var(--rd-gap,16px);padding:10px 14px;
-  border-left:3px solid var(--rd-quote-edge,#e0e0e0);border-radius:0 4px 4px 0;
-  background:var(--rd-quote-bg,#f7f7f7);color:var(--rd-quote-text,#666666)}
-.dsh-canvas-publish-read blockquote p{color:var(--rd-quote-text,#666666);margin:0 0 var(--rd-gap-sm,9px)}
-.dsh-canvas-publish-read blockquote>:last-child{margin-bottom:0}
-.dsh-canvas-publish-read a{color:var(--rd-link,#576b95);text-decoration:none}
-.dsh-canvas-publish-read strong{color:var(--rd-heading,#1a1a1a);font-weight:600}
-.dsh-canvas-publish-read img{display:block;max-width:100%;height:auto;margin:0 auto var(--rd-gap,16px);
-  border-radius:var(--rd-image-radius,4px)}
-.dsh-canvas-publish-read hr{margin:calc(var(--rd-gap,16px) * 1.5) 0;border:none;border-top:1px solid #ebebeb}
-.dsh-canvas-publish-read pre{margin:0 0 var(--rd-gap,16px);padding:12px 14px;border-radius:6px;
-  background:var(--rd-code-bg,#f5f5f5);overflow-x:auto}
-.dsh-canvas-publish-read pre code{font:13px/1.6 var(--dsh-mono);color:var(--rd-heading,#1a1a1a);
-  background:none;padding:0;border-radius:0}
-.dsh-canvas-publish-read code{font:13px/1.6 var(--dsh-mono);background:var(--rd-code-bg,#f5f5f5);
-  border-radius:4px;padding:1px 5px;color:var(--rd-heading,#1a1a1a)}
-.dsh-canvas-publish-para{white-space:pre-wrap}
-/* 笔记形态（v2.01，小红书）：**图在上、文在下**——读者第一眼是封面，然后才是标题、
-   作者、正文；多图横滑（吸附），与手机上翻笔记一致。封面按图自身比例铺满正文宽
-   （宽图不硬裁成 3:4，裁掉的是内容），只受一个高度上限。纸本身不再吃 --rd-pad：
-   留白交给正文段，封面才能贴到纸边。 */
-.dsh-canvas-publish-read.dsh-canvas-publish-note{padding:8px 8px 22px}
-.dsh-canvas-publish-note-gallery-wrap{position:relative}
-.dsh-canvas-publish-note-gallery{display:flex;gap:6px;overflow-x:auto;scroll-snap-type:x mandatory}
-.dsh-canvas-publish-note-gallery::-webkit-scrollbar{display:none}
-.dsh-canvas-publish-read .dsh-canvas-publish-note-cover{flex:0 0 100%;width:100%;height:auto;max-height:440px;
-  margin:0;object-fit:cover;border-radius:var(--rd-image-radius,8px);scroll-snap-align:start;background:#f4f4f4}
-.dsh-canvas-publish-note-count{position:absolute;top:8px;right:8px;padding:0 7px;border-radius:999px;
-  background:rgba(0,0,0,.45);color:#ffffff;font:11px/18px var(--dsh-font)}
-.dsh-canvas-publish-note-body{padding:12px 8px 0}
-.dsh-canvas-publish-read .dsh-canvas-publish-note-title{margin:0 0 8px;
-  font-size:calc(var(--rd-size,15px) + 2px);line-height:1.4;font-weight:600;color:var(--rd-heading,#1a1a1a)}
-.dsh-canvas-publish-source{width:min(720px,100%);box-sizing:border-box;min-height:100%;resize:none;
-  padding:20px 22px;border-radius:10px;border:1px solid var(--dsh-hairline);background:var(--dsh-card);
-  color:var(--dsh-fg);font:12px/1.8 var(--dsh-mono)}
-.dsh-canvas-publish-source:focus{outline:none;border-color:var(--dsh-breeze)}
 .dsh-canvas-dialog{width:min(520px,100%);max-height:100%;display:flex;flex-direction:column;border:1px solid var(--dsh-hairline);
   border-radius:8px;background:var(--dsh-card);overflow:hidden}
 .dsh-canvas-dialog-head{display:flex;align-items:center;gap:8px;padding:12px 14px;border-bottom:1px solid var(--dsh-hairline);
@@ -1338,12 +1278,17 @@ button:has(svg.dsh-canvas-nav-anchor){display:none}
 [data-sidebar-collapsed] .dsh-canvas-navpane{display:none}
 `
 
+import { MD_EDITOR_CSS } from './md-editor-css.ts'
+
 /** Inject the canvas stylesheet once. */
 export function adoptStyles(): void {
   if (typeof document === 'undefined') return
   if (document.getElementById(STYLE_ID) !== null) return
   const style = document.createElement('style')
   style.id = STYLE_ID
-  style.textContent = css
+  // 开源编辑器（@uiw/react-md-editor）的样式跟着画布那张表一起注入：它只作用于
+  // `.w-md-editor-*`，不碰宿主与画布自己的类；编辑器包本身在 bundle 里 `import` 的
+  // CSS 没法在插件环境加载，所以走这条原文注入的路。
+  style.textContent = `${css}\n${MD_EDITOR_CSS}`
   document.head.appendChild(style)
 }

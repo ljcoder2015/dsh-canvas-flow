@@ -62,6 +62,8 @@ describe('默认卡片名（F1.12）', () => {
     expect(cardNameOf({ file: 'docs/site/index.html', kind: 'app' })).toBe('site')
     // `folder` 形态的 file 本身就是那个目录。
     expect(cardNameOf({ file: 'docs', kind: 'folder' })).toBe('docs')
+    // Godot 卡同一句话：卡片绑的是身份文件 project.godot，名字说的是工程。
+    expect(cardNameOf({ file: 'godot/小游戏1/project.godot', kind: 'godot' })).toBe('小游戏1')
   })
 
   it('根上的入口页没有目录可借名，退回入口页自己的名字', () => {
@@ -126,6 +128,16 @@ describe('改名改的是哪一项', () => {
       from: 'apps/site',
       to: 'apps/官网',
       file: 'apps/官网/index.html',
+    })
+  })
+
+  it('Godot 绑在工程目录上：改目录，project.godot 原名跟着搬', () => {
+    // project.godot 是 Godot 的身份文件，目录搬它不搬工程就散了——与 index.html 同一条规矩。
+    expect(renamed(planRename({ file: 'godot/小游戏1/project.godot', kind: 'godot', name: '飞盘' }))).toEqual({
+      kind: 'rename',
+      from: 'godot/小游戏1',
+      to: 'godot/飞盘',
+      file: 'godot/飞盘/project.godot',
     })
   })
 

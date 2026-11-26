@@ -19,6 +19,7 @@ import type {
   BoardSnapshot,
   BoardSource,
   BundleView,
+  CardSize,
   CardSummary,
   ExportFormat,
   ExportResult,
@@ -311,6 +312,18 @@ export class CanvasBridge {
   }
 
   /**
+   * Scaffold a Godot project into a fresh folder and seat its identity file
+   * (Godot 节点).
+   *
+   * Same shape as the webapp scaffold: the host settles the folder name
+   * against the disk, and the returned card id is authoritative for anything
+   * downstream (linking included).
+   */
+  scaffoldGodot(projectId: string, name: string, position: Point): Promise<BoardCard> {
+    return unwrap(this.card.scaffoldGodot(projectId, name, position, this.signal))
+  }
+
+  /**
    * Scaffold a design document and seat its card (设计节点).
    *
    * Like the webapp scaffold, the host settles the name against the disk; the
@@ -367,6 +380,11 @@ export class CanvasBridge {
    */
   setAspect(projectId: string, cardId: string, aspect: number): Promise<BoardCard> {
     return unwrap(this.card.setAspect(projectId, cardId, aspect, this.signal))
+  }
+
+  /** 记下用户手动缩放后的卡片宽高（文本卡）；只改占位，产物一个字节都不动。 */
+  setSize(projectId: string, cardId: string, size: CardSize): Promise<BoardCard> {
+    return unwrap(this.card.setSize(projectId, cardId, size, this.signal))
   }
 
   /**

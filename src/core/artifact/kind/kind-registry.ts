@@ -7,6 +7,7 @@
  * naming tests can call it without a Cordis container.
  */
 import type { ExportFormat, KindDefinition } from '../../../types.ts'
+import { GODOT_ENTRY } from './godot.ts'
 import { WEBAPP_MANIFEST } from './webapp.ts'
 
 /** Text and byte evidence gathered from the target before classification. */
@@ -45,6 +46,19 @@ export const BUILTIN_KINDS: readonly KindDefinition[] = [
     directory: false,
     exportFormats: ['zip', 'html', 'pdf', 'png'],
     publishable: true,
+  },
+  {
+    // Godot 节点：产物是一个独立的 Godot 项目目录，卡片绑在目录里那份 `project.godot`
+    // 上（每个 Godot 工具都认它当身份的那一个文件）。模板按微信小游戏工程基线写死
+    // Compatibility 渲染器、竖屏拉伸、无线程 Web 导出——细节在 `godot.ts` 的脚手架里。
+    // 导出走「整份产物打包带走」那条线（`BUNDLE_KINDS`）：交付一个 Godot 项目的方式
+    // 就是把它原样装进 zip，浏览器里做得了，不需要部署的能力。
+    id: 'godot',
+    label: 'Godot',
+    addressPatterns: ['dsh-resource://file/**/project.godot'],
+    directory: false,
+    exportFormats: [],
+    publishable: false,
   },
   {
     id: 'markdown',
@@ -216,7 +230,7 @@ export function isDirectTextKind(kind: string): boolean {
  * 两侧（凭它选路的一侧、凭它内联的一侧）必须给出一致答案，所以都写在这里而不是各自的
  * 调用点上。
  */
-export const BUNDLE_KINDS: readonly string[] = ['app']
+export const BUNDLE_KINDS: readonly string[] = ['app', 'godot']
 
 /** Whether a kind exports by packing its artifact into an archive (see {@link BUNDLE_KINDS}). */
 export function isBundleKind(kind: string): boolean {
@@ -268,6 +282,16 @@ export function isMediaKind(kind: string): boolean {
 }
 
 /**
+ * True for a directory that behaves as a Godot project: it carries a
+ * `project.godot`. The file is the one identity every Godot tool agrees on,
+ * so a directory is judged by it alone — no manifest of ours, because the
+ * evidence is already unique.
+ */
+function isGodotDirectory(probe: KindProbe): boolean {
+  return probe.children.some((name) => name.toLowerCase() === GODOT_ENTRY)
+}
+
+/**
  * True for a directory that behaves as an app: it carries an entry page or the
  * scaffold manifest. The manifest alone separates a scaffolded folder from a
  * hand-made one, but both preview and name identically, so one verdict serves.
@@ -287,10 +311,12 @@ function isAppDirectory(probe: KindProbe): boolean {
  * this never returns `undefined` for a path that exists.
  */
 export function detectKind(probe: KindProbe, definitions: readonly KindDefinition[] = BUILTIN_KINDS): string {
-  if (probe.directory) return isAppDirectory(probe) ? 'app' : 'folder'
+  if (probe.directory) return isGodotDirectory(probe) ? 'godot' : isAppDirectory(probe) ? 'app' : 'folder'
 
-  const { extension } = probe
+  const { basename, extension } = probe
 
+  // `project.godot` 是 Godot 的项目身份文件，basename 全局唯一，先于一切扩展名判据。
+  if (basename.toLowerCase() === GODOT_ENTRY) return 'godot'
   if (extension === 'html' || extension === 'htm') return 'app'
   if (extension === 'md' || extension === 'mdx') return 'markdown'
   if (extension === 'design') return 'design'
@@ -345,6 +371,19 @@ export function outlineOf(kind: string, text: string, limit = 24): string[] {
         .map((cell) => cell.trim())
         .filter((cell) => cell !== '')
         .slice(0, limit)
+    }
+    case 'godot': {
+      // project.godot 的结构是「节名 + 键值」：节在前（工程有哪些面），关键键在后
+      // （叫什么、从哪个场景起跑）——outline 让卡片摘要不落成一段 ini 原文。
+      const found: string[] = []
+      const add = (raw: string): void => {
+        const line = raw.trim()
+        if (line !== '' && !found.includes(line)) found.push(line)
+      }
+      for (const match of text.matchAll(/^\[(.+)\]\s*$/gm)) add(match[1] ?? '')
+      for (const match of text.matchAll(/^config\/name\s*=\s*"(.*)"\s*$/gm)) add(`名称 ${match[1] ?? ''}`)
+      for (const match of text.matchAll(/^run\/main_scene\s*=\s*"(.*)"\s*$/gm)) add(`主场景 ${match[1] ?? ''}`)
+      return found.slice(0, limit)
     }
     default:
       return []

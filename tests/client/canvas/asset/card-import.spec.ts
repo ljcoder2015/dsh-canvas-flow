@@ -36,9 +36,9 @@ const NOTICE = code(read('../../../../src/client/canvas/asset/notice.ts'))
 const PILL_SRC = read('../../../../src/client/canvas/card/card-overlay.tsx')
 
 describe('胶囊上的那枚〔导入〕', () => {
-  it('按钮在表里，且只对媒体卡渲染', () => {
+  it('按钮在表里，且只对媒体卡与文本卡渲染', () => {
     expect(PILL_SRC).toMatch(/\['canvas\.action\.import', 'onImport'\]/)
-    expect(OVERLAY).toMatch(/const canImport = isMediaKind\(summary\?\.kind \?\? card\.kind\)/)
+    expect(OVERLAY).toMatch(/const canImport = isMediaKind\(cardKind\) \|\| isDirectTextKind\(cardKind\)/)
     expect(OVERLAY).toMatch(/if \(key === 'canvas\.action\.import'\) \{[\s\S]{0,120}?if \(!canImport\) return null/)
   })
 
@@ -49,9 +49,10 @@ describe('胶囊上的那枚〔导入〕', () => {
     expect(OVERLAY).toMatch(/isMediaKind/)
   })
 
-  it('accept 来自媒体 MIME 表（推出来的），不是手写通配符', () => {
-    expect(OVERLAY).toMatch(/accept=\{MEDIA_ACCEPT\}/)
-    expect(OVERLAY, '手写三族通配符＝第二个来源').not.toMatch(/accept="image\/\*/)
+  it('accept 由两张表推出来（媒体 MIME / 文本扩展名），不是手写通配符', () => {
+    expect(OVERLAY).toMatch(/isDirectTextKind\(cardKind\) \? TEXT_ACCEPT : MEDIA_ACCEPT/)
+    expect(OVERLAY).toMatch(/accept=\{accept\}/)
+    expect(OVERLAY, '手写通配符＝第二个来源').not.toMatch(/accept="image\/\*/)
   })
 
   it('原生 input 被藏起来，且 type=file', () => {
@@ -75,7 +76,7 @@ describe('胶囊上的那枚〔导入〕', () => {
 
 describe('验 → 读 → 送', () => {
   it('先判能不能导，再读字节（被拒时连字节都不读）', () => {
-    const check = IMPORT_FILE.indexOf('importCheckOf(file)')
+    const check = IMPORT_FILE.indexOf('importCheckOf(file, mode)')
     const readStep = IMPORT_FILE.indexOf('readBase64(file)')
     expect(check).toBeGreaterThan(0)
     expect(readStep).toBeGreaterThan(check)
@@ -86,7 +87,7 @@ describe('验 → 读 → 送', () => {
   })
 
   it('客户端判的是同一条规矩：复用的就是宿主那份 importPlanOf', () => {
-    expect(IMPORT_FILE).toMatch(/importPlanOf\(\{ name: file\.name, size: file\.size, current: '', taken: async \(\) => false \}\)/)
+    expect(IMPORT_FILE).toMatch(/importPlanOf\(\{ name: file\.name, size: file\.size, current: '', taken: async \(\) => false, mode \}\)/)
   })
 
   it('读法用 readAsDataURL，并在这一侧就把 data: 前缀剥掉（宿主只要字节）', () => {
@@ -97,7 +98,7 @@ describe('验 → 读 → 送', () => {
 
 describe('画布那一侧的收场', () => {
   it('导入走 importFromFile，提示条走 importNotice', () => {
-    expect(VIEW).toMatch(/importFromFile\(bridge, projectId, card\.id, file, before\)/)
+    expect(VIEW).toMatch(/importFromFile\(bridge, projectId, card\.id, file, before, mode\)/)
     expect(VIEW).toMatch(/setNotice\(importNotice\(outcome, t\)\)/)
   })
 

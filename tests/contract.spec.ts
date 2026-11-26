@@ -137,4 +137,29 @@ describe('dsh-canvas storage domain', () => {
   it('keeps the global non-nullable so a written global round-trips', () => {
     expect(CANVAS_DOMAIN.global?.schema.safeParse(null).success).toBe(false)
   })
+
+  /**
+   * 一条**老卡片记录**必须仍然过得了域的校验。
+   *
+   * 图片参数清单收窄过（`4K` / `1:2` / 画质 / 背景 / 生成数量都删了），而记录是持久化的。
+   * `dsh-storage-domain` 对一条不合 schema 的记录会拒绝**整份域**的 open——代价是用户
+   * 连画布都进不去。所以存储形状留宽、收窄只在写入口，这条判据钉住前者。
+   */
+  it('仍接受带着旧图片参数（4K / 1:2 / 画质 / 背景 / 数量）的老卡片记录', () => {
+    const legacy = {
+      project: 'flow-test-wf1lug',
+      kind: 'image',
+      position: { x: 0, y: 0 },
+      sessionId: 'cv-legacy',
+      updatedAt: 1,
+      mediaParams: {
+        resolution: '4K',
+        ratio: '1:2',
+        quality: 'ultra',
+        background: 'transparent',
+        count: 4,
+      },
+    }
+    expect(CANVAS_DOMAIN.tables.cards.valueSchema.safeParse(legacy).success).toBe(true)
+  })
 })

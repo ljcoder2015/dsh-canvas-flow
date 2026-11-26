@@ -31,6 +31,10 @@ const BUNDLE_SKIP: ReadonlySet<string> = new Set([
   '.git',
   '.svn',
   '.hg',
+  // Godot 编辑器的导入缓存（v2.13）：一个工程第一次在编辑器里打开就会生成出几百 MB 的
+  // 导入产物，全部能由编辑器按 `project.godot` 与源资源重建——与 node_modules 同一类
+  // 「能重建的缓存」，进包只会让导出卡在预算上。
+  '.godot',
   // 画布自己的板面投影（F1.9）——它属于这张画布，不属于这份应用。
   '.dsh-canvas',
   '.DS_Store',

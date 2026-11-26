@@ -33,6 +33,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { MutableRefObject, PointerEvent as ReactPointerEvent, ReactNode } from 'react'
 import { isDirectTextKind, isMediaKind } from '../../../core/artifact/kind/kind-registry.ts'
 import { MEDIA_ACCEPT } from '../../../core/media/mime.ts'
+import { TEXT_ACCEPT } from '../../../core/canvas/project/import-plan.ts'
 import { referenceTypeOf, scanFileMentions } from '../../../core/artifact/prompt/prompt-blocks.ts'
 import type { ReferenceFacts } from '../../../core/artifact/prompt/prompt-blocks.ts'
 import type { BoardCard, CardSummary } from '../../../types.ts'
@@ -216,7 +217,7 @@ const PILL = [
  * - **`display:none` 而不是 `hidden` 属性**：`hidden` 在某些宿主样式下会被 `display`
  *   规则顶掉，于是一个原生「选择文件」控件会出现在胶囊里（`.dsh-canvas-fileinput`）。
  */
-function ImportPill({ t, onPick }: { t: Translate; onPick: (file: File) => void }) {
+function ImportPill({ t, onPick, accept }: { t: Translate; onPick: (file: File) => void; accept: string }) {
   const input = useRef<HTMLInputElement | null>(null)
   return (
     <>
@@ -227,7 +228,7 @@ function ImportPill({ t, onPick }: { t: Translate; onPick: (file: File) => void 
         ref={input}
         className="dsh-canvas-fileinput"
         type="file"
-        accept={MEDIA_ACCEPT}
+        accept={accept}
         onChange={(event) => {
           const file = event.target.files?.[0]
           event.target.value = ''
@@ -787,7 +788,10 @@ export function CardSelection(props: CardSelectionProps) {
    * 文本 / 设计 / 应用卡上不出现：那些形态的产物要能被编辑或运行，把一张图塞进去只会
    * 让一张「能打字」的卡变成一个打不开的产物。
    */
-  const canImport = isMediaKind(summary?.kind ?? card.kind)
+  const cardKind = summary?.kind ?? card.kind
+  // 媒体卡导图片/视频/音频；文本卡导 md/txt/doc/docx（文档在宿主侧转成文字）。
+  const canImport = isMediaKind(cardKind) || isDirectTextKind(cardKind)
+  const importAccept = isDirectTextKind(cardKind) ? TEXT_ACCEPT : MEDIA_ACCEPT
 
   /**
    * 这张卡占多大——工具条与控制带都挂在它身上。
@@ -815,7 +819,7 @@ export function CardSelection(props: CardSelectionProps) {
           if (key === 'canvas.action.manual' && !canEditText) return null
           if (key === 'canvas.action.import') {
             if (!canImport) return null
-            return <ImportPill key={key} t={t} onPick={props.onImport} />
+            return <ImportPill key={key} t={t} onPick={props.onImport} accept={importAccept} />
           }
           return (
             <button className="dsh-canvas-chipbtn" key={key} onClick={props[handler]}>

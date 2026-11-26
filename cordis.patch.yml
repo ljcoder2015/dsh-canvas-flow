@@ -15,6 +15,24 @@
 # (docs 技术文档 §三「改名时必须同步的位置」); the short `dsh-canvas` word the
 # logs and prompt sections use is a label (`src/host/prompt.ts` `PLUGIN_ID`), not
 # this identity.
+#
+# The second row mounts the deployment's own `@deepseek-ai/dsh-mcp-client` against
+# `@npgamedev/godot-mcp-server` — the server behind the `mcp__godot__*` tools a
+# Godot card's session uses to operate an open Godot editor (scenes, nodes,
+# scripts, playtests, debug output). The stdio server discovers open editors
+# through its machine-wide project registry, so it registers harmlessly even
+# where Godot is not installed (tools listed, calls error) — which is exactly why
+# `failOnStartupError` must stay false: a deployment without Godot must not be
+# dragged down by the canvas bundle. Ambient env is scrubbed; set GODOT_PATH-style
+# overrides in a profile-level row of your own instead.
 - insert:
     - id: 'dsh-canvas-flow'
       name: 'dsh-canvas-flow'
+    - id: 'dsh-canvas-godot-mcp'
+      name: '@deepseek-ai/dsh-mcp-client'
+      config:
+        serverName: godot
+        transport: stdio
+        command: npx
+        args: ['-y', '@npgamedev/godot-mcp-server']
+        failOnStartupError: false

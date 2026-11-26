@@ -137,12 +137,9 @@ describe('媒体编辑台参数写下来的那一笔', () => {
 })
 
 describe('编辑台参数真的会走进生成请求', () => {
-  it('生图把编辑模式、蒙版与画幅交给能力，三类导演指令都追加进 prompt', () => {
+  it('生图把编辑模式、蒙版与画幅交给能力，编辑指令追加进 prompt', () => {
     const body = bodyOf(/async generateImageArtifact\(/, '`generateImage`')
     expect(body).toContain('imageEditPromptOf(params)')
-    // 画质与背景在协议里没有字段，去向是 prompt 末尾的导演指令——漏拼就是「设了没效果」。
-    expect(body).toContain('imageQualityPromptOf(params?.quality)')
-    expect(body).toContain('imageBackgroundPromptOf(params?.background)')
     expect(body).toContain('editMode: params.editMode')
     expect(body).toContain('maskPath: params.maskPath')
     // 画幅两个来源冲突时扩图尺寸赢（更具体的意图）。
@@ -150,14 +147,31 @@ describe('编辑台参数真的会走进生成请求', () => {
     expect(body).toContain('editSize: size')
   })
 
-  it('生成数量在宿主循环兑现：第一张落卡片，第 2..N 张写兄弟路径，失败即停', () => {
+  it('画质与背景已按方舟文档删掉：生成请求的拼装里不该再有它们', () => {
     const body = bodyOf(/async generateImageArtifact\(/, '`generateImage`')
-    // 协议一次一张——「4 张」必须是真的发起 4 次生成，而不是把数字存起来就算数。
-    expect(body).toContain('params?.count ?? 1')
-    expect(body).toContain('siblingPathOf(file, index)')
-    expect(body).toContain('index <= count')
-    // 连续失败通常是同一个原因；把剩下的张数再打一遍只是把同一条错重复 N 遍。
-    expect(body).toContain('break')
+    // 这两句从前是 prompt 末尾的「导演指令」。协议里没有画质字段，背景字段只为透明
+    // 通道服务——它们与面板上那两组档位不是一回事，留着就是「设了但不会有那效果」。
+    expect(body).not.toContain('imageQualityPromptOf')
+    expect(body).not.toContain('imageBackgroundPromptOf')
+    expect(body).not.toContain('quality')
+    expect(body).not.toContain('background')
+  })
+
+  it('一次只生成一张：数量写死，不再有兄弟路径循环', () => {
+    const body = bodyOf(/async generateImageArtifact\(/, '`generateImage`')
+    // 一张卡一个产物；「生成数量」那一档已删，所以第 2..N 张的循环与兄弟路径也不该留下。
+    expect(body).not.toContain('params?.count')
+    expect(body).not.toContain('siblingPathOf')
+    expect(body).not.toContain('index <=')
+    // 只发起一次生成：`await generate(` 出现一次即可（把 request 交给能力的那一处）。
+    expect(body.match(/generate\(/g)?.length).toBe(1)
+  })
+
+  it('没选过模型时用写死的默认图片模型，而不是回头按模型族猜一个', () => {
+    const body = bodyOf(/async generateImageArtifact\(/, '`generateImage`')
+    expect(body).toContain('DEFAULT_IMAGE_MODEL')
+    // 兜底必须真的被 `runGeneration` 用上：只在调用处传一个值、那一侧不读等于没传。
+    expect(runGeneration()).toContain('record?.mediaModel ?? fallbackModel')
   })
 
   it('生视频把尾帧与固定机位交给能力，运镜写成 prompt 的导演指令', () => {

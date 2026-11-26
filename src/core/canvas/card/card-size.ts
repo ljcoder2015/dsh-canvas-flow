@@ -99,16 +99,44 @@ export function cardSizeFor(aspect?: number): CardSize {
 }
 
 /**
- * 一张卡该占多大——先看它有没有量过比例。
+ * 一张卡该占多大——先看它有没有被用户手动缩放过，再看它有没有量过比例。
  *
  * 这是六处消费者真正该调的那一个：`cardSizeFor` 只管「按比例算」，`cardSizeOf` 只管
- * 「默认多大」，而「这张卡到底多大」取决于它自己量没量过。
+ * 「默认多大」，而「这张卡到底多大」取决于三件事的先后：用户拖过角就按他定的尺寸坐
+ * （文本卡的可缩放尺寸，v2.1x），没拖过就按产物比例，连比例都没量过才用默认 400×252。
  *
- * @param card - 任何带可选 `aspect` 的东西（`Card` / `BoardCard` / 座位记录）。
- * @returns 量过比例就是那个比例下的尺寸，否则默认 400×252。
+ * @param card - 任何带可选 `size` / `aspect` 的东西（`Card` / `BoardCard` / 座位记录）。
+ * @returns 手动缩放过的尺寸优先，其次按比例算，最后默认 400×252。
  */
-export function sizeOfCard(card: { readonly aspect?: number | undefined }): CardSize {
+export function sizeOfCard(card: {
+  readonly size?: CardSize | undefined
+  readonly aspect?: number | undefined
+}): CardSize {
+  if (card.size !== undefined && Number.isFinite(card.size.width) && Number.isFinite(card.size.height)) {
+    return { width: card.size.width, height: card.size.height }
+  }
   return cardSizeFor(card.aspect)
+}
+
+/** 用户手拖缩放的最小卡宽 / 卡高——再小就装不下卡头与一行预览。 */
+export const MIN_CARD_WIDTH = 240
+export const MIN_CARD_HEIGHT = 160
+
+/** 用户手拖缩放的最大卡宽 / 卡高——再大就是一张纸而不是一张卡。 */
+export const MAX_CARD_WIDTH = 1600
+export const MAX_CARD_HEIGHT = 1200
+
+/**
+ * 把一次缩放的落点夹进合法区间（整数像素）。
+ *
+ * 纯函数，卡面拖拽与宿主写入两侧各用一次：浏览器侧画夹过的尺寸，宿主侧再夹一遍，
+ * 于是画布上看到的与写进记录的永远是同一个矩形。
+ */
+export function clampCardSize(width: number, height: number): CardSize {
+  return {
+    width: Math.round(Math.min(MAX_CARD_WIDTH, Math.max(MIN_CARD_WIDTH, width))),
+    height: Math.round(Math.min(MAX_CARD_HEIGHT, Math.max(MIN_CARD_HEIGHT, height))),
+  }
 }
 
 /**

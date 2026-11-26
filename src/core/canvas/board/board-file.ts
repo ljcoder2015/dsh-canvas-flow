@@ -21,7 +21,7 @@
  * **本模块是纯的**：编解码、身份判定与「该补哪些卡片/边/便签」都做成对普通数据的函数，
  * 于是每一条都能在容器外测；读写盘与表都归 `host/board-file.ts`。
  */
-import type { CardId, MediaParams, NoteId, Point, ProjectId, Source, StyleProfile } from '../../../types.ts'
+import type { CardId, CardSize, MediaParams, NoteId, Point, ProjectId, Source, StyleProfile } from '../../../types.ts'
 import { nextFreeSeat, type Seat, type SeatInput } from './board.ts'
 import { sourceIdOf, validateEdge, type EdgeRef } from './source-store.ts'
 import { normalizeMediaParams } from '../../media/editing.ts'
@@ -92,6 +92,11 @@ export interface BoardFileCard {
    * 还是那个比例，而不是先按 16:9 坐一次、等浏览器量完再跳一下。
    */
   aspect?: number
+  /**
+   * 用户手动缩放后的尺寸（文本卡），跟着作品走——换台机器打开同一份目录，卡还是用户
+   * 拖出来的那个大小。没拖过就不写，读回来 `undefined` 即按默认或产物比例坐。
+   */
+  size?: CardSize
 }
 
 /** One source edge, as the file remembers it. */
@@ -157,6 +162,8 @@ export function composeBoardFile(content: BoardFileContent): string {
       ...(card.mediaParams !== undefined ? { mediaParams: card.mediaParams } : {}),
       // 同理：没量过比例的画布与这个字段出现之前逐字节相同。
       ...(typeof card.aspect === 'number' && card.aspect > 0 ? { aspect: card.aspect } : {}),
+      // 用户拖过角的文本卡把尺寸带在作品里；没拖过就不写，老文件逐字节不变。
+      ...(card.size !== undefined && card.size.width > 0 && card.size.height > 0 ? { size: card.size } : {}),
     }))
   const sources = [...content.sources].sort(
     (left, right) => left.downstream.localeCompare(right.downstream) || left.upstream.localeCompare(right.upstream),
@@ -221,6 +228,7 @@ export function parseBoardFile(text: string): BoardFileRead {
             ? normalizeMediaParams(raw as Record<string, unknown>)
             : undefined
         const aspect = ratio(entry['aspect'])
+        const size = sizePair(entry['size'])
         return [
           {
             id: cardId,
@@ -236,6 +244,8 @@ export function parseBoardFile(text: string): BoardFileRead {
             ...(params === undefined ? {} : { mediaParams: params }),
             // 非正数 / 不是数字一律读作「没量过」：卡片按默认比例坐，而不是被一条坏数据撑坏。
             ...(aspect === undefined ? {} : { aspect }),
+            // 尺寸同理：一对有限正数才算缩放过，坏数据读作「没拖过角」。
+            ...(size === undefined ? {} : { size }),
           },
         ]
       }),
@@ -366,6 +376,8 @@ export interface PlannedSeat extends Seat {
   mediaParams?: MediaParams
   /** 产物的真实宽高比（F3.11），文件里带了才带得回来。 */
   aspect?: number
+  /** 用户手拖的尺寸（文本卡），文件里带了才带得回来。 */
+  size?: CardSize
 }
 
 /**
@@ -409,8 +421,9 @@ export function planSeats(input: SeatPlanInput): PlannedSeat[] {
       ...(card.mediaModel === undefined ? {} : { mediaModel: card.mediaModel }),
       ...(card.mediaParams === undefined ? {} : { mediaParams: card.mediaParams }),
       ...(card.aspect === undefined ? {} : { aspect: card.aspect }),
+      ...(card.size === undefined ? {} : { size: card.size }),
     })
-    seats.push({ id: card.id, file, position })
+    seats.push({ id: card.id, file, position, ...(card.size === undefined ? {} : { size: card.size }) })
     if (!ownerOf.has(file)) ownerOf.set(file, card.id)
   }
 
@@ -475,6 +488,15 @@ function text1(value: unknown): string {
 /** 宽高比：只认有限正数，其余（字符串、0、NaN、Infinity）一律当作「没量过」。 */
 function ratio(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : undefined
+}
+
+/** 用户缩放后的尺寸：一对有限正数才算数，坏数据读作「没拖过角」。 */
+function sizePair(value: unknown): CardSize | undefined {
+  if (typeof value !== 'object' || value === null) return undefined
+  const raw = value as { width?: unknown; height?: unknown }
+  const width = ratio(raw.width)
+  const height = ratio(raw.height)
+  return width === undefined || height === undefined ? undefined : { width, height }
 }
 
 function list(value: unknown): Record<string, unknown>[] {

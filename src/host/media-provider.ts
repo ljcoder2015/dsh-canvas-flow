@@ -262,14 +262,26 @@ export class MediaProvider {
    * - `model` 给了 —— 「用户点的这个模型从哪儿发」，先把它认回所属路线（`findModelRoute`）。
    *   认不回来就**如实报错**，不回退：用户选了 pro 而插件悄悄换成 flash，会让「我明明选了
    *   pro」变成一句无法验证的怀疑，而两张图看起来都"差不多"。
+   *
+   * **图片那一族是个例外，因为它不靠配置回答「用哪个模型」**：三档模型写死在
+   * `core/media/image-models.ts`（用户要求），DSH 模型配置只回答另外两件事——请求发到
+   * 哪台主机、用哪把 key。所以模型 id 不在配置里**不是错误**：按模型族挑一条路线（图片
+   * 只有方舟那一族），把它要发的模型换成卡片上选的那一个。旧行为在这里会把「配置里没列
+   * 全三个模型」变成一条拒绝生成的错误，而请求其实完全发得出去。
+   *
+   * 视频 / 音频没有这份写死的名单（它们的候选仍然来自配置），所以那两族维持原样。
    */
   private async routeFor(capability: MediaCapability, model?: string): Promise<MediaRoute> {
     const routes = await this.providerRoutes()
     const named = model?.trim() ?? ''
     if (named !== '') {
       const found = findModelRoute(routes, capability, named)
-      if (found === undefined) throw new MediaError(missingModelReason(capability, named, routes))
-      return found
+      if (found !== undefined) return found
+      if (capability === 'image') {
+        const familyRoute = pickMediaRoute(routes, capability, this.overrideFor(capability))
+        if (familyRoute !== undefined) return { ...familyRoute, model: named }
+      }
+      throw new MediaError(missingModelReason(capability, named, routes))
     }
     const override = this.overrideFor(capability)
     const route = pickMediaRoute(routes, capability, override)

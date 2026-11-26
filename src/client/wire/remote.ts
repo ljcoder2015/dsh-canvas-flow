@@ -19,6 +19,7 @@ import type {
   BoardSnapshot,
   BoardSource,
   BundleView,
+  CardSize,
   CardSummary,
   ExportResult,
   FolderEntry,
@@ -82,6 +83,7 @@ export interface CardFace {
    */
   createCard(projectId: string, file: string, kind: string, position: Point, spawnStem?: string, signal?: AbortSignal): Promise<RemoteResult<BoardCard>>
   scaffoldWebapp(projectId: string, name: string, position: Point, signal?: AbortSignal): Promise<RemoteResult<BoardCard>>
+  scaffoldGodot(projectId: string, name: string, position: Point, signal?: AbortSignal): Promise<RemoteResult<BoardCard>>
   scaffoldDesign(projectId: string, name: string, position: Point, signal?: AbortSignal): Promise<RemoteResult<BoardCard>>
   readDesign(projectId: string, cardId: string, signal?: AbortSignal): Promise<RemoteResult<DesignDocumentWire>>
   editDesign(projectId: string, cardId: string, ops: unknown[], signal?: AbortSignal): Promise<RemoteResult<DesignEditResultWire>>
@@ -105,6 +107,8 @@ export interface CardFace {
    */
   setMediaParams(projectId: string, cardId: string, params: MediaParams, signal?: AbortSignal): Promise<RemoteResult<BoardCard>>
   setAspect(projectId: string, cardId: string, aspect: number, signal?: AbortSignal): Promise<RemoteResult<BoardCard>>
+  /** 记下用户手动缩放后的卡片宽高（文本卡）；宿主夹进合法区间后写进记录。 */
+  setSize(projectId: string, cardId: string, size: CardSize, signal?: AbortSignal): Promise<RemoteResult<BoardCard>>
   /**
    * 把本地选中的一个文件导入成这张卡的产物（F2.7）。
    *
@@ -178,6 +182,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
 
     'card/createCard': CardFace['createCard']
     'card/scaffoldWebapp': CardFace['scaffoldWebapp']
+    'card/scaffoldGodot': CardFace['scaffoldGodot']
     'card/scaffoldDesign': CardFace['scaffoldDesign']
     'card/readDesign': CardFace['readDesign']
     'card/editDesign': CardFace['editDesign']
@@ -186,6 +191,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'card/setMediaModel': CardFace['setMediaModel']
     'card/setMediaParams': CardFace['setMediaParams']
     'card/setAspect': CardFace['setAspect']
+    'card/setSize': CardFace['setSize']
     'card/importArtifact': CardFace['importArtifact']
     'card/removeMissingCards': CardFace['removeMissingCards']
     'card/readSummary': CardFace['readSummary']

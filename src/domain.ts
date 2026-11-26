@@ -14,15 +14,13 @@ import type { Domain } from '@deepseek-ai/dsh-storage-domain'
 import { z } from 'zod'
 import {
   CAMERA_MODES,
-  IMAGE_BACKGROUNDS,
   IMAGE_EDIT_MODES,
-  IMAGE_QUALITIES,
-  IMAGE_RATIOS,
-  IMAGE_RESOLUTIONS,
 } from './core/media/editing.ts'
 
 /** Board position of a record. */
 const point = z.object({ x: z.number(), y: z.number() })
+/** User-resized card dimensions (text cards can be freely dragged and resized). */
+const cardSize = z.object({ width: z.number().positive(), height: z.number().positive() })
 /** Persisted view state of one board. */
 const viewport = z.object({ x: z.number(), y: z.number(), zoom: z.number().positive() })
 /** Per-project style profile (F9.1). */
@@ -39,13 +37,18 @@ const mediaParamsRecord = z.object({
   firstFramePath: z.string().max(400).optional(),
   lastFramePath: z.string().max(400).optional(),
   camera: z.enum(CAMERA_MODES).optional(),
-  quality: z.enum(IMAGE_QUALITIES).optional(),
-  resolution: z.enum(IMAGE_RESOLUTIONS).optional(),
-  background: z.enum(IMAGE_BACKGROUNDS).optional(),
-  ratio: z.enum(IMAGE_RATIOS).optional(),
-  // 数量是唯一的数值档位：zod 的 enum 不收数字数组，档位清单仍是 editing.ts 的
-  // IMAGE_COUNTS（判据在 countOf），这里只是把同一份清单写成字面量并集。
-  count: z.union([z.literal(1), z.literal(2), z.literal(4)]).optional(),
+  /**
+   * 清晰度 / 比例在**存储形状**上故意留宽（字符串，不是新 enum）。
+   *
+   * 这两份清单收窄过（`4K`、1:2 / 2:1 / 5:4 / 4:5 / 9:21 已不在文档的映射表里），而卡片
+   * 记录是持久化的：按新 enum 校验，一条带着 `4K` 的老记录就会让**整份域打不开**
+   * （`dsh-storage-domain` 一条不合就拒绝 open），代价是用户连画布都进不去。
+   *
+   * 真正的收窄发生在写入口（`normalizeMediaParams`）：下一次设置参数时这些值被丢掉，
+   * 生成侧也会把清单外的值当作「没设」（`imageSizeOf`）。所以这里只保证**读得回来**。
+   */
+  resolution: z.string().max(16).optional(),
+  ratio: z.string().max(16).optional(),
 })
 
 /**
@@ -132,6 +135,11 @@ const cardRecord = z.object({
    * 「还不知道比例」，卡片按默认 16:9 坐，老记录一张都不用迁。
    */
   aspect: z.number().optional(),
+  /**
+   * 用户手动缩放后的尺寸（文本卡）。可选、只存差异：没拖过角就不写，读回来
+   * `undefined` 即「按默认或产物比例坐」，老记录一张都不用迁。
+   */
+  size: cardSize.optional(),
 })
 
 /** One source edge: `downstream` builds on `upstream` (F4.1, F4.3). */

@@ -11,11 +11,7 @@ import { z } from 'zod'
 import type { InvocationDescriptor } from '@deepseek-ai/dsh-typert-protocol'
 import {
   CAMERA_MODES,
-  IMAGE_BACKGROUNDS,
   IMAGE_EDIT_MODES,
-  IMAGE_QUALITIES,
-  IMAGE_RATIOS,
-  IMAGE_RESOLUTIONS,
 } from './core/media/editing.ts'
 
 /**
@@ -106,6 +102,8 @@ export const directoryPathSchema = z.string().trim().max(1024)
 
 /** One canvas coordinate pair. */
 export const pointSchema = z.object({ x: z.number(), y: z.number() }).readonly()
+/** A card's user-resized dimensions (text cards can be freely resized). */
+export const cardSizeSchema = z.object({ width: z.number().positive(), height: z.number().positive() }).readonly()
 /** Persisted canvas view state. */
 export const viewportSchema = z
   .object({ x: z.number(), y: z.number(), zoom: z.number().positive() })
@@ -140,12 +138,10 @@ export const mediaParamsSchema = z
     firstFramePath: z.string().max(400).optional(),
     lastFramePath: z.string().max(400).optional(),
     camera: z.enum(CAMERA_MODES).optional(),
-    quality: z.enum(IMAGE_QUALITIES).optional(),
-    resolution: z.enum(IMAGE_RESOLUTIONS).optional(),
-    background: z.enum(IMAGE_BACKGROUNDS).optional(),
-    ratio: z.enum(IMAGE_RATIOS).optional(),
-    // 与 domain.ts 同一条注释：数字档位写成字面量并集，清单真源仍在 IMAGE_COUNTS。
-    count: z.union([z.literal(1), z.literal(2), z.literal(4)]).optional(),
+    // 与 domain.ts 同一条理由：清晰度 / 比例在线上形状上留宽，老记录里的 4K / 1:2 才不会
+    // 把一条卡片的投影打回去。收窄在写入口（`normalizeMediaParams`）。
+    resolution: z.string().max(16).optional(),
+    ratio: z.string().max(16).optional(),
   })
   .readonly()
 
@@ -182,6 +178,10 @@ export const boardCardSchema = z
      * 与 `mediaModel` 同一条纪律：可选，老记录读出来是 `undefined`，意思就是「还没量过」。
      */
     aspect: z.number().positive().max(100).optional(),
+    /**
+     * 用户手动缩放后的尺寸（文本卡）；空 = 没拖过角，按默认或产物比例坐。
+     */
+    size: cardSizeSchema.optional(),
   })
   .readonly()
 /** One source edge as the board renders it. */
@@ -522,6 +522,11 @@ const P = {
    */
   aspect: json('aspect', 'aspect', 'dsh-canvas-flow#MediaAspect', z.number().positive().max(100)),
   /**
+   * 用户手动缩放后的卡宽高（文本卡）。正数是唯一约束：范围夹取归宿主（`setSize`），
+   * 协议层只拒绝「不是尺寸」的值，免得一处改动要在两处各写一遍上下限。
+   */
+  cardSize: json('size', 'size', 'dsh-canvas-flow#CardSize', cardSizeSchema),
+  /**
    * 导入的文件名（含扩展名）。路径只取 basename、扩展名必须是媒体——两条判据都在
    * `core/canvas/import-plan.ts` 里，这里只卡长度（一段文件名长过 200 字符不是文件名）。
    */
@@ -669,6 +674,10 @@ export const DSH_CANVAS_INVOCATIONS: readonly InvocationDescriptor[] = [
     invocation: { kind: 'direct' }, parameters: [P.projectId, P.name, P.position], cancellation: signal, result: R.card,
   },
   {
+    id: 'dsh-canvas-flow#card/scaffold_godot', service: 'card', namespace: 'card', method: 'scaffoldGodot',
+    invocation: { kind: 'direct' }, parameters: [P.projectId, P.name, P.position], cancellation: signal, result: R.card,
+  },
+  {
     id: 'dsh-canvas-flow#card/scaffold_design', service: 'card', namespace: 'card', method: 'scaffoldDesign',
     invocation: { kind: 'direct' }, parameters: [P.projectId, P.name, P.position], cancellation: signal, result: R.card,
   },
@@ -699,6 +708,10 @@ export const DSH_CANVAS_INVOCATIONS: readonly InvocationDescriptor[] = [
   {
     id: 'dsh-canvas-flow#card/set_aspect', service: 'card', namespace: 'card', method: 'setAspect',
     invocation: { kind: 'direct' }, parameters: [P.projectId, P.cardId, P.aspect], cancellation: signal, result: R.card,
+  },
+  {
+    id: 'dsh-canvas-flow#card/set_size', service: 'card', namespace: 'card', method: 'setSize',
+    invocation: { kind: 'direct' }, parameters: [P.projectId, P.cardId, P.cardSize], cancellation: signal, result: R.card,
   },
   {
     id: 'dsh-canvas-flow#card/import_artifact', service: 'card', namespace: 'card', method: 'importArtifact',

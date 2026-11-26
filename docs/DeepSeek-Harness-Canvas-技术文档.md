@@ -79,6 +79,7 @@ dsh-canvas/
 │   │   │   ├── kind/                 # 形态这一件事的三个读法
 │   │   │   │   ├── kind-registry.ts      # 形态注册表（HTML_KINDS / MEDIA_KINDS 的唯一出处）
 │   │   │   │   ├── webapp.ts             # 应用脚手架 + 预览链接闸门
+│   │   │   │   ├── godot.ts              # Godot 脚手架（微信小游戏基线，v2.13）
 │   │   │   │   └── preview-picker.ts     # 预览元素探针（注入页面的脚本 + 纯函数）
 │   │   │   ├── prompt/               # 交给模型的那些字
 │   │   │   │   ├── file-reference.ts     # 连线底层：宿主 @file 语法的逐字节复刻

@@ -43,6 +43,10 @@ describe('什么不进包', () => {
     }
   })
 
+  it('Godot 的编辑器缓存（.godot）也不进去——它能由 project.godot 重建（v2.13）', () => {
+    expect(bundleSkipped('.godot')).toBe(true)
+  })
+
   it('应用的源码与会构建出来的东西都进去（带不带走由用户决定）', () => {
     for (const name of ['index.html', 'styles.css', 'app.js', 'assets', 'dist', 'build', '.gitignore']) {
       expect(bundleSkipped(name), name).toBe(false)

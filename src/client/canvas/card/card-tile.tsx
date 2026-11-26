@@ -1,40 +1,31 @@
 /**
  * dsh-canvas — one card on the board.
  *
- * 200×140 的基准尺寸，图片与视频按两倍坐（`core/canvas/card-size.ts` 是唯一真源，宿主
- * 排位与浏览器画图读的是同一个函数）。两张卡面：名字行与产物预览，卡上没有别的东西。
- * There is no status dot — the card says "a turn is running" with motion, not with a
- * lamp: the sweep below is the whole signal, and it is the only one.
+ * 400×252（或按产物比例）的卡面；`core/canvas/card-size.ts` 是尺寸的唯一真源，宿主
+ * 排位与浏览器画图读的是同一个函数。两张卡面：名字行与产物预览。
  *
- * The name band (F1.12) is the card's own name — the user's, or its artifact's —
- * and it is editable in place: press and release on it without dragging, and the
- * line becomes an input. The artifact moves with the name, so what the band shows
- * and where the file lives stay one thing; that decision is the host's
- * (`core/canvas/card-name.ts`), and this component only hands over the word.
+ * 名字行可以就地改名（F1.12）：按下即抬手切入输入框，拖动仍然是拖卡片。文本卡的
+ * 预览区同理——按下即抬手进入**就地编辑**：左边写 markdown，右边实时渲染，编辑与
+ * 预览同屏，不再有「预览 / 编辑」两档切换。停手自动落盘，⌘/Ctrl+S 立刻写，Esc 收尾。
+ * 文本卡的右下角还有一枚缩放把柄，拖它自由改宽高，落点夹进合法区间后写回卡片记录。
  *
- * The tile owns exactly two pieces of local state, the drag offset and whether
- * the name is being edited, so neither a drag nor a rename round-trips through
- * the host until it is finished: the position is committed once, on release, and
- * the name once, on Enter or on blur.
- *
- * While the card's session runs, the tile adds one child: `.dsh-canvas-shimmer`,
- * a skewed light band sweeping across the card (see `styles.ts`). It is a layer
- * of its own rather than the card's `::after`, because the card cannot clip its
- * overflow — its ports hang outside its border. The content underneath stays
- * where it is: the sweep is the whole signal, and what the preview shows is
- * still the last artifact that actually exists.
- */import { useEffect, useMemo, useRef, useState } from 'react'
-import type { BoardCard, CardSummary, Point } from '../../../types.ts'
+ * 卡上其余的状态都留在宿主那边：会话 running 时 card-state 亮起流光，那是唯一的
+ * 「正在产出」信号；卡面自己不另设灯、不猜会话。
+ */
+import { useEffect, useMemo, useRef, useState } from 'react'
+import type { BoardCard, CardSize, CardSummary, Point } from '../../../types.ts'
 import type { CardState } from '../../wire/session-read.ts'
 import type { CanvasBridge } from '../../wire/bridge.ts'
 import type { Translate } from '../../ui/locales.ts'
 import { renderMarkdown } from '../../artifact/viewers/markdown.ts'
 import { markdownImageSrc } from '../../artifact/viewers/markdown-image.ts'
+import { AUTOSAVE_SETTLE_MS } from '../../artifact/editing/autosave.ts'
+import { MarkdownEditor } from '../../artifact/editing/markdown-editor.tsx'
 import { useDesignShot, useWebAppHtml } from './card-shot.ts'
 import { useDesignEngineWarmup } from './design-warmup.ts'
 import { useAspectReport, useMediaAsset } from './card-media.ts'
 import { mediaFaceOf, type MediaAsset, type MediaFace } from './media-face.ts'
-import { sizeOfCard } from '../../../core/canvas/card/card-size.ts'
+import { clampCardSize, sizeOfCard } from '../../../core/canvas/card/card-size.ts'
 
 /** Props of one board tile. */
 export interface CardTileProps {
@@ -65,10 +56,12 @@ export interface CardTileProps {
   onConnectDrop: (cardId: string, side: 'in' | 'out') => void
   /** Double-click: select the card and open its artifact fullscreen (F3.8). */
   onActivate: (cardId: string) => void
-  /** 卡面的「发布」钮（v1.93，文本卡）：打开产物弹窗并直发展开发布面板。 */
-  onPublish?: (cardId: string) => void
   /** Commit a new name (F1.12). The host settles the path and answers with the card. */
   onRename: (cardId: string, name: string) => void
+  /** Commit a user-resized size (text cards). The host clamps and persists it. */
+  onResize: (cardId: string, size: CardSize) => void
+  /** A text write landed on the card; the board re-reads what it draws from this. */
+  onSaved: () => void
 }
 
 /** Up to four preview lines: the artifact's outline, or a fallback. */
@@ -135,31 +128,21 @@ function MediaPreview({ asset, face, t }: { asset: MediaAsset; face: MediaFace; 
 
 /** Render one artifact card. */
 export function CardTile(props: CardTileProps) {
-  const { card, state, summary, projectId, bridge, selected, connecting, linkOver, zoom, t, onSelect, onMove, onDragMove, onConnectStart, onConnectDrop, onActivate, onPublish, onRename } = props
+  const {
+    card, state, summary, projectId, bridge, selected, connecting, linkOver, zoom, t,
+    onSelect, onMove, onDragMove, onConnectStart, onConnectDrop, onActivate, onRename, onResize, onSaved,
+  } = props
   const [offset, setOffset] = useState<Point | undefined>(undefined)
-  const drag = useRef<{ x: number; y: number; moved: boolean; name: boolean } | undefined>(undefined)
+  const drag = useRef<{ x: number; y: number; moved: boolean; name: boolean; preview: boolean } | undefined>(undefined)
 
   /**
-   * 名字面上的就地改名（F1.12）。
-   *
-   * 触发方式是**在名字上抬手而没有拖动**，不是 `onClick`：卡片的拖拽用指针捕获
-   * 起手（`setPointerCapture`），随后的 click 会被重定向到卡片本身，而「按下名字
-   * 再挪两下」本来就是拖卡片——同一个手势只能有一个意思。于是判据落在既有那条
-   * `moved` 上：没动过 ＝ 点，动过 ＝ 拖。名字因此仍然是**可拖的把柄**（整条上沿
-   * 都能拿来拖卡片），只有「按下即抬手」才切进输入框。
-   *
-   * 输入框是**非受控**的：值只在提交那一刻读。这样粗体光标、IME 組字与全选都由
-   * 浏览器自己管，而 React 不必每敲一个字就重绘整张卡（卡上还挂着预览与流光）。
+   * 名字面上的就地改名（F1.12）。判据落在既有那条 `moved` 上：没动过＝点，动过＝拖。
+   * 输入框是非受控的，值只在提交那一刻读——粗体光标、IME 組字与全选交给浏览器。
    */
   const [renaming, setRenaming] = useState(false)
   const nameRef = useRef<HTMLDivElement | null>(null)
+  const previewRef = useRef<HTMLDivElement | null>(null)
   const inputRef = useRef<HTMLInputElement | null>(null)
-  /**
-   * Esc 已经表过态：随后那次 blur 不许再提交一次。
-   *
-   * 它必须**在每次切进输入框时清掉**：按 Esc 之后输入框是被卸载的，浏览器不会
-   * 再补一次 blur 来清这枚标记，留着的话下一次改名提交会被上一轮的撤回吞掉。
-   */
   const cancelled = useRef(false)
 
   useEffect(() => {
@@ -167,7 +150,6 @@ export function CardTile(props: CardTileProps) {
     const input = inputRef.current
     if (input === null) return
     input.focus()
-    // 全选而不是把光标放在行尾：改名多半是整句替换，而这张卡就 200px 宽。
     input.select()
   }, [renaming])
 
@@ -178,25 +160,138 @@ export function CardTile(props: CardTileProps) {
       return
     }
     const wanted = value.trim()
-    // 没改，或者改成了空的：什么都不发生（空名字由 host 拒绝，不必来回一趟）。
     if (wanted === '' || wanted === card.name) return
     onRename(card.id, wanted)
   }
 
+  // ── 手拖缩放（仅文本卡）───────────────────────────────────────────────────
+  const [sizeOverride, setSizeOverride] = useState<CardSize | undefined>(undefined)
+  const resized = useRef<CardSize | undefined>(undefined)
+  const resizing = useRef<{ x: number; y: number; width: number; height: number } | undefined>(undefined)
+
+  const resizeDown = (event: React.PointerEvent<HTMLSpanElement>) => {
+    if (event.button !== 0) return
+    event.stopPropagation()
+    event.preventDefault()
+    onSelect(card.id)
+    resizing.current = { x: event.clientX, y: event.clientY, width: size.width, height: size.height }
+    event.currentTarget.setPointerCapture(event.pointerId)
+  }
+  const resizeMove = (event: React.PointerEvent<HTMLSpanElement>) => {
+    const started = resizing.current
+    if (started === undefined) return
+    const next = clampCardSize(started.width + (event.clientX - started.x) / zoom, started.height + (event.clientY - started.y) / zoom)
+    resized.current = next
+    setSizeOverride(next)
+  }
+  const resizeUp = (event: React.PointerEvent<HTMLSpanElement>) => {
+    const started = resizing.current
+    resizing.current = undefined
+    event.currentTarget.releasePointerCapture(event.pointerId)
+    if (started === undefined) return
+    const landed = resized.current
+    resized.current = undefined
+    setSizeOverride(undefined)
+    if (landed !== undefined) onResize(card.id, landed)
+  }
+
+  // ── 就地编辑（仅文本卡）：左边写、右边实时渲染，同屏所见即所得 ────────────────
+  const [editing, setEditing] = useState(false)
+  /** 放大钮挂在卡头右上角；开着的是同一份草稿，只是搬进铺满视口的那一层。 */
+  const [editorFullscreen, setEditorFullscreen] = useState(false)
+  const [textLoading, setTextLoading] = useState(false)
+  const [draft, setDraft] = useState('')
+  const draftRef = useRef('')
+  const savedRef = useRef('')
+  const [textError, setTextError] = useState('')
+  const saveTimer = useRef<number | undefined>(undefined)
+  const writing = useRef(false)
+
+  useEffect(() => () => {
+    if (saveTimer.current !== undefined) window.clearTimeout(saveTimer.current)
+  }, [])
+
+  const flushText = async (text: string): Promise<void> => {
+    if (writing.current) return
+    writing.current = true
+    setTextError('')
+    try {
+      await bridge.writeText(projectId, card.id, text)
+      savedRef.current = text
+      onSaved()
+    } catch (reason: unknown) {
+      setTextError(reason instanceof Error ? reason.message : t('canvas.error.unknown'))
+    } finally {
+      writing.current = false
+    }
+  }
+
+  const beginEdit = (): void => {
+    if (kind !== 'markdown' || editing) return
+    setEditing(true)
+    setTextError('')
+    setTextLoading(true)
+    draftRef.current = ''
+    savedRef.current = ''
+    setDraft('')
+    void bridge.readArtifact(projectId, card.id).then(
+      (view) => {
+        const text = view.text ?? ''
+        draftRef.current = text
+        savedRef.current = text
+        setDraft(text)
+        setTextLoading(false)
+      },
+      (reason: unknown) => {
+        setTextError(reason instanceof Error ? reason.message : t('canvas.error.unknown'))
+        setTextLoading(false)
+      },
+    )
+  }
+
+  const endEdit = (): void => {
+    if (saveTimer.current !== undefined) {
+      window.clearTimeout(saveTimer.current)
+      saveTimer.current = undefined
+    }
+    if (draftRef.current !== savedRef.current) void flushText(draftRef.current)
+    setEditing(false)
+    setEditorFullscreen(false)
+    setTextError('')
+  }
+
+  const changeDraft = (value: string): void => {
+    draftRef.current = value
+    setDraft(value)
+    if (saveTimer.current !== undefined) window.clearTimeout(saveTimer.current)
+    saveTimer.current = window.setTimeout(() => {
+      saveTimer.current = undefined
+      void flushText(draftRef.current)
+    }, AUTOSAVE_SETTLE_MS)
+  }
+
+  // ⌘/Ctrl+S：编辑面上是「立刻写」，停止的 800ms 节流在这一按里作废。
+  useEffect(() => {
+    if (!editing) return
+    const onKey = (event: KeyboardEvent): void => {
+      if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 's') return
+      event.preventDefault()
+      if (saveTimer.current !== undefined) {
+        window.clearTimeout(saveTimer.current)
+        saveTimer.current = undefined
+      }
+      void flushText(draftRef.current)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  })
+
   const position = offset ?? card.position
   const lines = previewLines(summary, card.kindLabel)
-  // 占位读 `core/canvas/card-size.ts`：量过产物比例就按那个比例坐（v1.80 / F3.11），
-  // 没量过就是默认的 16:9（v1.79 起所有形态同一档）。**这是唯一的尺寸来源**，卡里没有
-  // 别处再写一遍宽高——卡头、名字、预览的内边距与字号都不动。
-  const size = sizeOfCard(card)
+  // 唯一尺寸来源：用户拖过角就按那个尺寸，其余按产物比例或默认 16:9。
+  const size = sizeOverride ?? sizeOfCard(card)
 
   // ── 预览按 kind 分派 ────────────────────────────────────────────────────────
-  // markdown 渲染原文头部（host 已按 PREVIEW_HEAD_CHARS 截好）；**媒体画产物自己**
-  // （图片就是那张图，视频与音频就是它们的原生播放器——字节不是文本，大纲行对它们是空的，
-  // 只画大纲等于一张图都没有）；设计卡画离屏截图；应用卡装迷你帧；其余 kind 与一切还没
-  // 读到的时刻，照旧显示大纲行。
-  // 三个取材 hook 必须无条件调用（React 规则），闸都收在 enabled 里。
-  //
   // kind 以盘面证据（summary）为准：旧板上的记录可能盖着归并前的章（site/webapp），
   // 重探出来的 kind 才是当前的类型表认的那一个（app）。
   const kind = summary?.kind ?? card.kind
@@ -204,9 +299,6 @@ export function CardTile(props: CardTileProps) {
     () =>
       kind === 'markdown' && summary !== undefined && summary.head !== ''
         ? renderMarkdown(balancedFences(summary.head), {
-            // 卡面与全屏预览走同一个解析器（v1.92）：卡面上也有 projectId 与产物路径，
-            // 相对引用能换写成工作区路由，插图在卡上就是那一枚缩略图。没有这一步时，
-            // 图片引用会被链接规则加工成「!说明文字」——一段谁也看不懂的残句。
             imageSrc: (src) => markdownImageSrc(projectId, card.file, src),
           })
         : '',
@@ -214,20 +306,10 @@ export function CardTile(props: CardTileProps) {
   )
   const mediaFace = mediaFaceOf(kind)
   const media = useMediaAsset(bridge, projectId, card.id, summary?.bytes ?? 0, mediaFace !== undefined && summary !== undefined)
-  // 产物一加载完就把它的真实比例报回宿主（F3.11）：下一份板面快照里 `card.aspect` 就有了，
-  // 这张卡于是按产物自己的形状坐。只在量到的比例与记录不同时才写。
   useAspectReport(bridge, projectId, card.id, media, mediaFace, card.aspect)
   const designShot = useDesignShot(bridge, projectId, card.id, summary?.bytes ?? 0, kind === 'design' && summary !== undefined)
-  // 这张设计卡的画面已经在板上了（缩略图画出来了）⇒ 空闲时先把预览引擎那一趟冷启动
-  // 做掉。它只在「看得见的设计卡」上触发，也只做一次（见 design-warmup.ts）。
   useDesignEngineWarmup(kind === 'design' && designShot !== undefined)
-  const frameHtml = useWebAppHtml(
-    bridge,
-    projectId,
-    card.id,
-    summary?.bytes ?? 0,
-    kind === 'app' && summary !== undefined,
-  )
+  const frameHtml = useWebAppHtml(bridge, projectId, card.id, summary?.bytes ?? 0, kind === 'app' && summary !== undefined)
 
   const pointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return
@@ -237,8 +319,8 @@ export function CardTile(props: CardTileProps) {
       x: event.clientX,
       y: event.clientY,
       moved: false,
-      // 命中的是不是名字那一条：抬手时据它决定「点」落在哪儿。
       name: nameRef.current !== null && event.target instanceof Node && nameRef.current.contains(event.target),
+      preview: previewRef.current !== null && event.target instanceof Node && previewRef.current.contains(event.target),
     }
     event.currentTarget.setPointerCapture(event.pointerId)
   }
@@ -261,12 +343,12 @@ export function CardTile(props: CardTileProps) {
     event.currentTarget.releasePointerCapture(event.pointerId)
     if (started === undefined || !started.moved) {
       setOffset(undefined)
-      // 在名字上「按下即抬手」＝ 要改名。卡片别处的一抬手依旧什么都不做：
-      // 选中在按下时就发生了，抬手只负责收尾。
       if (started?.name === true) {
-        // 先把上一轮的撤回记录清掉（见 cancelled 的注释），再切进输入框。
         cancelled.current = false
         setRenaming(true)
+      } else if (started?.preview === true) {
+        // 文本卡正文上「按下即抬手」＝ 进去就地编辑；拖动依旧是拖卡片。
+        beginEdit()
       }
       return
     }
@@ -278,12 +360,10 @@ export function CardTile(props: CardTileProps) {
 
   const className = ['dsh-canvas-card']
   if (selected) className.push('is-selected')
-  // 碰撞高亮与选中是两回事：一个说「线会结到我身上」，一个说「面板跟着我」。
   if (linkOver) className.push('is-link-over')
   if (state === 'missing') className.push('is-absent')
-  // 会话 running = 这张卡片正在产出内容，卡面亮起流光（见 styles.ts 的 is-working）。
-  // 不另设本地的「已发送」标志：会话状态就是唯一真源，光在扫与模型在跑始终同义。
   if (state === 'running') className.push('is-working')
+  if (editing) className.push('is-editing')
 
   return (
     <div
@@ -294,13 +374,11 @@ export function CardTile(props: CardTileProps) {
       onPointerMove={pointerMove}
       onPointerUp={pointerUp}
       onPointerCancel={pointerUp}
-      onDoubleClick={() => onActivate(card.id)}
+      onDoubleClick={() => { if (!editing) onActivate(card.id) }}
       role="button"
       tabIndex={0}
       title={card.file}
     >
-      {/* 流光层画在内容之前：它是绝对定位的，因此盖在名字与预览之上（那道光是「正在
-          跑」的整句话），而同样绝对定位、排在他后面的两个端口仍压在最上面。 */}
       {state === 'running' ? <span className="dsh-canvas-shimmer" aria-hidden="true" /> : null}
 
       <div className="dsh-canvas-card-head">
@@ -311,8 +389,6 @@ export function CardTile(props: CardTileProps) {
             defaultValue={card.name}
             aria-label={t('canvas.card.rename')}
             spellCheck={false}
-            // 输入框里的指针、双击与按键一律留在自己这里：卡片会拖、双击会开全屏，
-            // 而这里正在写字。
             onPointerDown={(event) => event.stopPropagation()}
             onDoubleClick={(event) => event.stopPropagation()}
             onKeyDown={(event) => {
@@ -333,39 +409,74 @@ export function CardTile(props: CardTileProps) {
             {card.name}
           </div>
         )}
-        {onPublish !== undefined && kind === 'markdown' && !renaming ? (
-          // 文本卡独有的一枚（v1.93 → v1.95）：hover/选中才显形，点下去直接进发布页。
-          // 指针事件自己吃掉——卡头是拖拽把柄，这枚按钮不能把按下变成拖卡片。
+        {kind === 'markdown' && !renaming ? (
           <button
             type="button"
-            className="dsh-canvas-card-publish"
-            title={t('canvas.card.publish')}
+            className="dsh-canvas-card-editbtn"
+            title={editing ? t('canvas.card.editDone') : t('canvas.card.inlineEdit')}
+            aria-label={editing ? t('canvas.card.editDone') : t('canvas.card.inlineEdit')}
             onPointerDown={(event) => event.stopPropagation()}
             onDoubleClick={(event) => event.stopPropagation()}
             onClick={(event) => {
               event.stopPropagation()
-              onPublish(card.id)
+              if (editing) endEdit()
+              else void beginEdit()
             }}
           >
-            ↥
+            {editing ? '✓' : '✎'}
+          </button>
+        ) : null}
+        {/* 放大编辑器：从编辑器内部挪到卡片右上角。没在编辑时点它，先开编辑器再直接
+            进全屏；工具条那枚内置的全屏钮已经用 commandsFilter 去掉，这里是唯一入口。 */}
+        {kind === 'markdown' && !renaming ? (
+          <button
+            type="button"
+            className="dsh-canvas-card-editbtn"
+            title={editorFullscreen ? t('canvas.editor.exitFullscreen') : t('canvas.editor.fullscreen')}
+            aria-label={editorFullscreen ? t('canvas.editor.exitFullscreen') : t('canvas.editor.fullscreen')}
+            onPointerDown={(event) => event.stopPropagation()}
+            onDoubleClick={(event) => event.stopPropagation()}
+            onClick={(event) => {
+              event.stopPropagation()
+              if (editorFullscreen) {
+                setEditorFullscreen(false)
+                return
+              }
+              if (!editing) void beginEdit()
+              setEditorFullscreen(true)
+            }}
+          >
+            {editorFullscreen ? '⤡' : '⛶'}
           </button>
         ) : null}
       </div>
 
-      <div className="dsh-canvas-card-preview">
-        {mdHtml !== '' ? (
+      <div className="dsh-canvas-card-preview" ref={previewRef}>
+        {editing ? (
+          <div className="dsh-canvas-card-edit">
+            {textError !== '' ? <div className="dsh-canvas-card-edit-error">{textError}</div> : null}
+            {textLoading ? (
+              <div className="dsh-canvas-card-note">{t('canvas.viewer.loading')}</div>
+            ) : (
+              <MarkdownEditor
+                value={draft}
+                onChange={changeDraft}
+                imageSrc={(src) => markdownImageSrc(projectId, card.file, src)}
+                t={t}
+                fullscreen={editorFullscreen}
+                onFullscreenChange={setEditorFullscreen}
+              />
+            )}
+          </div>
+        ) : mdHtml !== '' ? (
           // 文本卡片：最新原文的头部（host 截取），渲染成 markdown——大纲行是目录，
           // 这才是文章本身。
           <div className="dsh-canvas-card-md" dangerouslySetInnerHTML={{ __html: mdHtml }} />
         ) : media !== undefined && mediaFace !== undefined && media.status !== 'empty' ? (
-          // 媒体卡片：产物自己。`empty` 那一路退回下面的大纲行——「这张卡还没有东西」
-          // 本来就该是那个样子，而不是一条说不清的提示。
           <MediaPreview asset={media} face={mediaFace} t={t} />
         ) : kind === 'design' && designShot !== undefined ? (
-          // 设计卡片：场景图离屏渲染成的截图。
           <img className="dsh-canvas-card-shot" src={designShot} alt="" draggable={false} />
         ) : kind === 'app' && frameHtml !== undefined ? (
-          // 应用卡片：跑起来的入口页缩比帧——真帧而非截图，shadow root 里的内容都在。
           <FramePreview html={frameHtml} title={card.name} />
         ) : (
           lines.map((line, index) => (
@@ -375,6 +486,21 @@ export function CardTile(props: CardTileProps) {
           ))
         )}
       </div>
+
+      {/* 文本卡右下角的缩放把柄：拖动改宽高，夹进合法区间后写回卡片记录。 */}
+      {kind === 'markdown' && !renaming ? (
+        <span
+          className="dsh-canvas-card-resize"
+          role="button"
+          aria-label={t('canvas.card.resize')}
+          title={t('canvas.card.resize')}
+          onPointerDown={resizeDown}
+          onPointerMove={resizeMove}
+          onPointerUp={resizeUp}
+          onPointerCancel={resizeUp}
+          onDoubleClick={(event) => event.stopPropagation()}
+        />
+      ) : null}
 
       {/* Ports: `out` declares this card as material, `in` declares it as the consumer. */}
       <span

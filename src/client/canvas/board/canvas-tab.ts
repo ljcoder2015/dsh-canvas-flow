@@ -41,7 +41,7 @@ export const KIND_TAB_PREFIX = 'dsh-canvas:kind:'
  * 媒体那三个（`image` / `video` / `audio`）**从 `MEDIA_KINDS` 摊开**，不在这里再重写一遍。
  * 同一条规矩 §十一 已经写过一次：kind 清单只有 `kind-registry.ts` 一份真源。
  */
-const CLAIMABLE = new Set<string>(['app', 'markdown', 'data', ...MEDIA_KINDS])
+const CLAIMABLE = new Set<string>(['app', 'godot', 'markdown', 'data', ...MEDIA_KINDS])
 
 /** The kinds this package claims addresses for. */
 function claimedKinds(): readonly KindDefinition[] {

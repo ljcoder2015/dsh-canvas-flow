@@ -36,8 +36,8 @@ export interface LocalFile {
  * 复用的就是宿主那一条判据（`importPlanOf`），`taken` 恒假：撞名是磁盘上的事实，客户端
  * 没有那份答案，也不该猜——真正落哪个路径由宿主定，回在 `BoardCard.file` 上。
  */
-export async function importCheckOf(file: LocalFile): Promise<ImportRefusal | undefined> {
-  const plan = await importPlanOf({ name: file.name, size: file.size, current: '', taken: async () => false })
+export async function importCheckOf(file: LocalFile, mode: 'media' | 'text' = 'media'): Promise<ImportRefusal | undefined> {
+  const plan = await importPlanOf({ name: file.name, size: file.size, current: '', taken: async () => false, mode })
   return plan.kind === 'refused' ? plan.reason : undefined
 }
 
@@ -79,8 +79,9 @@ export async function importFromFile(
   cardId: string,
   file: File,
   before: { readonly file: string; readonly present: boolean },
+  mode: 'media' | 'text' = 'media',
 ): Promise<ImportOutcome> {
-  const refusal = await importCheckOf(file)
+  const refusal = await importCheckOf(file, mode)
   if (refusal !== undefined) return { kind: 'refused', reason: refusal }
   const content = await readBase64(file)
   const card = await bridge.importArtifact(projectId, cardId, file.name, content)

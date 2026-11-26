@@ -46,7 +46,7 @@ import type {
   Project,
   Viewport,
 } from '../../../types.ts'
-import { kindLabel } from '../../../core/artifact/kind/kind-registry.ts'
+import { isDirectTextKind, kindLabel } from '../../../core/artifact/kind/kind-registry.ts'
 import { autoNameOf } from '../../../core/canvas/card/card-name.ts'
 import { artifactFolderPathOf, artifactPathOf } from '../../../core/canvas/project/artifact-folders.ts'
 import type { CanvasBridge } from '../../wire/bridge.ts'
@@ -89,7 +89,6 @@ import { downloadBytes } from '../export/download.ts'
 import { exportBundle } from '../export/bundle-export.ts'
 import { loadPdfFontBytes, pdfBytes } from '../export/text-pdf.ts'
 import { ArtifactModal } from '../../artifact/artifact-view.tsx'
-import { PublishPage } from '../../artifact/publish/publish-page.tsx'
 import { basenameOf, isInside, parseFileAddress } from '../../wire/address.ts'
 import { isTypingTarget, shortcutOf, SHORTCUT_SHEET, SPACE_KEY, type KeyCap } from '../../ui/shortcuts.ts'
 
@@ -159,6 +158,12 @@ interface DockSpec {
    */
   readonly webapp?: boolean
   /**
+   * Godot 节点：同样是一次脚手架调用——建一个独立的 Godot 项目目录
+   * （`project.godot` + 场景/脚本 + 微信小游戏基线的 Web 导出预设），卡片绑
+   * `project.godot`。创建走 `card.scaffoldGodot`，文件夹名由 host 落定。
+   */
+  readonly godot?: boolean
+  /**
    * 设计节点（F2.6）：产物是场景图快照（.design v2），文本 seed 装不下，创建走
    * `card.scaffoldDesign`——host 写入一份含空白容器的 `.design` 文件，
    * 名字同样由 host 按磁盘撞名情况落定。
@@ -180,6 +185,7 @@ interface DockSpec {
 const DOCK_SPECS: readonly DockSpec[] = [
   { label: 'canvas.dock.text', extension: 'md', kind: 'markdown', seed: (name) => `# ${name}\n` },
   { label: 'canvas.dock.app', extension: 'app', kind: 'app', webapp: true },
+  { label: 'canvas.dock.godot', extension: 'godot', kind: 'godot', godot: true },
   { label: 'canvas.dock.design', extension: 'design', kind: 'design', design: true },
   { label: 'canvas.dock.image', extension: 'png', kind: 'image' },
   { label: 'canvas.dock.video', extension: 'mp4', kind: 'video' },
@@ -414,12 +420,6 @@ export function CanvasBoard(props: CanvasBoardProps) {
    * 同一个弹窗，直接落在编辑面上。
    */
   const [viewing, setViewing] = useState<{ cardId: string; edit: boolean } | undefined>(undefined)
-  /**
-   * 发布页（v1.95）：铺满画布的独立页面，**不是**弹窗里的一层。
-   *
-   * 它记的是「为哪张卡发布」，页面自己读产物、自己适配；关掉就回画布。
-   */
-  const [publishing, setPublishing] = useState<{ cardId: string } | undefined>(undefined)
   /** Digests of each card's material — its direct upstreams, one hop — keyed by card id. */
   const [materials, setMaterials] = useState<Record<string, CardSummary[]>>({})
 
@@ -754,6 +754,23 @@ export function CanvasBoard(props: CanvasBoardProps) {
   )
 
   /**
+   * 用户拖角缩放文本卡：先在本地画夹过的尺寸，再让宿主写进卡片记录。
+   * 位置与尺寸都不等宿主回话才画——那会让一次拖拽看起来卡了一拍。
+   */
+  const commitResize = useCallback(
+    (cardId: string, size: { width: number; height: number }) => {
+      if (projectId === '') return
+      setBoard((current) =>
+        current === undefined
+          ? current
+          : { ...current, cards: current.cards.map((card) => (card.id === cardId ? { ...card, size } : card)) },
+      )
+      void run(() => bridge.setSize(projectId, cardId, size))
+    },
+    [bridge, projectId, run],
+  )
+
+  /**
    * 改卡片名（F1.12）。
    *
    * 不在本地先画那一个字：改名会动磁盘，而 host 回来的才是真话（撞名时它会带
@@ -802,6 +819,7 @@ export function CanvasBoard(props: CanvasBoardProps) {
     async (spec: DockSpec, position: Point): Promise<BoardCard> => {
       const label = kindLabel(spec.kind)
       if (spec.webapp === true) return bridge.scaffoldWebapp(projectId, freeFolderName(cards, spec.kind, label), position)
+      if (spec.godot === true) return bridge.scaffoldGodot(projectId, freeFolderName(cards, spec.kind, label), position)
       if (spec.design === true) {
         // The local preview name only has to be *probably* free — the host
         // settles the real name against the disk (`designs/设计1.design`), and
@@ -946,7 +964,8 @@ export function CanvasBoard(props: CanvasBoardProps) {
       setError('')
       setNotice(null)
       const before = { file: card.file, present: (summaries[card.id]?.bytes ?? 0) > 0 }
-      void importFromFile(bridge, projectId, card.id, file, before)
+      const mode = isDirectTextKind(summaries[card.id]?.kind ?? card.kind) ? 'text' : 'media'
+      void importFromFile(bridge, projectId, card.id, file, before, mode)
         .then((outcome) => {
           setNotice(importNotice(outcome, t))
           if (outcome.kind === 'imported') setStamp((value) => value + 1)
@@ -1715,14 +1734,11 @@ export function CanvasBoard(props: CanvasBoardProps) {
                 }}
                 onConnectDrop={finishLink}
                 onRename={renameCard}
+                onResize={commitResize}
+                onSaved={() => setStamp((value) => value + 1)}
                 onActivate={() => {
                   setSelected(card.id)
                   setViewing({ cardId: card.id, edit: false })
-                }}
-                onPublish={(cardId) => {
-                  // 卡面的「发布」钮（v1.95）：直接进发布页——编辑器不在弹窗里。
-                  setSelected(cardId)
-                  setPublishing({ cardId })
                 }}
               />
             ))}
@@ -1994,22 +2010,7 @@ export function CanvasBoard(props: CanvasBoardProps) {
             initialMode={viewing.edit ? 'edit' : 'preview'}
             revision={activity}
             onSaved={() => setStamp((value) => value + 1)}
-            onPublish={() => {
-              setPublishing({ cardId: viewing.cardId })
-              setViewing(undefined)
-            }}
             onClose={() => setViewing(undefined)}
-          />
-        ) : null}
-
-        {publishing !== undefined && projectId !== '' ? (
-          <PublishPage
-            key={`${projectId}/${publishing.cardId}`}
-            projectId={projectId}
-            cardId={publishing.cardId}
-            bridge={bridge}
-            t={t}
-            onClose={() => setPublishing(undefined)}
           />
         ) : null}
       </div>
@@ -2115,6 +2116,26 @@ function DockIcon({ extension }: { extension: string }) {
     strokeLinecap: 'round' as const,
     strokeLinejoin: 'round' as const,
     'aria-hidden': true,
+  }
+  if (extension === 'godot') {
+    // Godot：官方机器人 logo 原样嵌入（godotengine/godot `editor/icons/Godot.svg`，
+    // Godot 基金会品牌资产，用于指认引擎本身）。这是全 dock 唯一的一枚**品牌彩标**：
+    // 其余图标是 currentColor 的线稿，而它带着 #478cbf 的蓝，一眼认出引擎。
+    return (
+      <svg width={14} height={14} viewBox="0 0 16 16" aria-hidden="true">
+        <g fill="#fff" transform="scale(.01563)">
+          <path d="M105 673v33q407 354 814 0v-33z" />
+          <path fill="#478cbf" d="m105 673 152 14q12 1 15 14l4 67 132 10 8-61q2-11 15-15h162q13 4 15 15l8 61 132-10 4-67q3-13 15-14l152-14V427q30-39 56-81-35-59-83-108-43 20-82 47-40-37-88-64 7-51 8-102-59-28-123-42-26 43-46 89-49-7-98 0-20-46-46-89-64 14-123 42 1 51 8 102-48 27-88 64-39-27-82-47-48 49-83 108 26 42 56 81zm0 33v39c0 276 813 276 814 0v-39l-134 12-5 69q-2 10-14 13l-162 11q-12 0-16-11l-10-65H446l-10 65q-4 11-16 11l-162-11q-12-3-14-13l-5-69z" />
+          <path d="M483 600c0 34 58 34 58 0v-86c0-34-58-34-58 0z" />
+          <circle cx="725" cy="526" r="90" />
+          <circle cx="299" cy="526" r="90" />
+        </g>
+        <g fill="#414042" transform="scale(.01563)">
+          <circle cx="307" cy="532" r="60" />
+          <circle cx="717" cy="532" r="60" />
+        </g>
+      </svg>
+    )
   }
   if (extension === 'app') {
     // 应用：一个窗口里拼着组件方块——web 组件拼装成的应用，不是单页文档。

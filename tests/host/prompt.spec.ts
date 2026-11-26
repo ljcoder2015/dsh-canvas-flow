@@ -213,3 +213,53 @@ describe('文本卡的图文引导（v1.92）', () => {
     }
   })
 })
+
+/** 与 {@link sectionTextOf} 同一回事，但产物路径由用例点名（Godot 卡绑 project.godot）。 */
+function godotSectionText(): string {
+  const sections: string[] = []
+  const agentCtx = {
+    systemPrompt: {
+      section: (entry: { text: string }) => sections.push(entry.text),
+      variable: () => undefined,
+      context: () => undefined,
+    },
+  } as unknown as Context
+  installCardScope(agentCtx, {
+    project,
+    cardId: 'abcdef',
+    file: 'godot/小游戏1/project.godot',
+    kind: 'godot',
+    kindLabel: 'Godot',
+    material: () => '',
+  })
+  return sections.join('\n')
+}
+
+describe('Godot 卡的预设', () => {
+  it('产物是整个工程目录，project.godot 只是身份文件', () => {
+    const text = godotSectionText()
+    expect(text).toContain('**Godot** card')
+    expect(text).toContain('whole Godot project directory')
+    expect(text).toContain('identity file')
+  })
+
+  it('godot MCP 指到打开着的编辑器，失败先说「开编辑器」而不是猜网络', () => {
+    const text = godotSectionText()
+    expect(text).toContain('mcp__godot__')
+    expect(text).toContain('Godot MCP Toolkit')
+    expect(text).toContain('the editor must be open')
+  })
+
+  it('小游戏工程基线是硬前提，不是建议', () => {
+    const text = godotSectionText()
+    expect(text).toContain('gl_compatibility')
+    expect(text).toContain('SharedArrayBuffer')
+    expect(text).toContain('~4 MB')
+    expect(text).toContain('ETC2/ASTC')
+  })
+
+  it('非 Godot 卡不带这套预设', () => {
+    expect(sectionTextOf('app')).not.toContain('Godot MCP')
+    expect(sectionTextOf('markdown')).not.toContain('mcp__godot__')
+  })
+})
