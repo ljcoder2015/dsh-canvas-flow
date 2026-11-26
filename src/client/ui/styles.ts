@@ -211,13 +211,18 @@ body[data-ds-dark-theme] .dsh-canvas-root{
   border:1px solid var(--dsh-mid);border-radius:4px;outline:none;
   -webkit-user-select:text;user-select:text}
 .dsh-canvas-card-namefield:focus{border-color:var(--dsh-breeze)}
-/* 文本卡头部的编辑钮：平时淡到看不见，hover / 选中才显形——它不是常用操作，
-   是「这张卡我要直接改字」那一刻的入口。指针自己吃掉，免得按下变成拖卡片。 */
+/* 文本卡头的放大钮：常驻显示（「图标一直显示」），指针自己吃掉，免得按下变成拖卡片。 */
 .dsh-canvas-card-editbtn{flex:none;width:18px;height:18px;padding:0;border:none;border-radius:5px;
-  background:var(--dsh-soft);font:12px/18px var(--dsh-font);color:var(--dsh-fg-2);cursor:pointer;opacity:0;transition:opacity .12s}
-.dsh-canvas-card:hover .dsh-canvas-card-editbtn,.dsh-canvas-card.is-selected .dsh-canvas-card-editbtn,
-.dsh-canvas-card-editbtn:focus-visible,.dsh-canvas-card.is-editing .dsh-canvas-card-editbtn{opacity:1}
+  background:var(--dsh-soft);font:12px/18px var(--dsh-font);color:var(--dsh-fg-2);cursor:pointer}
 .dsh-canvas-card-editbtn:hover{background:var(--dsh-breeze);color:var(--dsh-on-accent)}
+/* 编辑器模式钮（从工具条挪到卡头、排在放大钮左边）：三枚一组，选中那枚落成强调底。
+   同样常驻显示——卡头现在就是一条小型工具条，不需要 hover 才出现。 */
+.dsh-canvas-card-modes{display:flex;align-items:center;gap:2px;flex:none}
+.dsh-canvas-card-modebtn{flex:none;width:18px;height:18px;padding:0;border:none;border-radius:5px;
+  background:var(--dsh-soft);color:var(--dsh-fg-2);cursor:pointer;
+  font:12px/18px var(--dsh-font)}
+.dsh-canvas-card-modebtn.is-on{background:var(--dsh-breeze);color:var(--dsh-on-accent)}
+.dsh-canvas-card-modebtn:hover{background:var(--dsh-hl);color:var(--dsh-fg)}
 /* 文本卡右下角的缩放把柄：两条短线画出「从这里拖」；hover / 选中显形，
    指针事件留给它自己（拖角不能顺手把整张卡拖走）。 */
 .dsh-canvas-card-resize{position:absolute;right:0;bottom:0;width:16px;height:16px;z-index:3;
@@ -1030,6 +1035,12 @@ body[data-ds-dark-theme] .dsh-canvas-root{
   border:1px solid var(--dsh-hairline);overflow:auto}
 .dsh-canvas-md pre code{font:12px/19px var(--dsh-mono);color:var(--dsh-fg-2);background:none;padding:0}
 .dsh-canvas-md code{font:12px/19px var(--dsh-mono);background:var(--dsh-soft);border-radius:4px;padding:1px 5px;color:var(--dsh-fg)}
+/* 管道表格（GFM）：表头发丝底、单元格发丝边；表格可以比正文宽，所以给它自己的
+   横向滚动容器——窄面板里不会把整块预览撑破。对齐由渲染器的 style 属性给出。 */
+.dsh-canvas-md table.dsh-md-table{margin:12px 0;border-collapse:collapse;max-width:100%;
+  display:block;overflow-x:auto;font:12px/18px var(--dsh-font)}
+.dsh-md-table th,.dsh-md-table td{border:1px solid var(--dsh-hairline);padding:5px 10px;white-space:nowrap}
+.dsh-md-table th{background:var(--dsh-soft);color:var(--dsh-fg);font-weight:600;text-align:left}
 /* 插图（v1.92 图文并茂）：markdown 里 ![]() 渲染出的那一枚。**有明确上限**：最宽
    640px，面板再宽图也不会跟着摊大——插图是正文的配角，通栏那张更像封面。窄面板
    时退回 100%（min 那一半），所以小窗口里仍然自适应缩放。不加边框，图本身就是

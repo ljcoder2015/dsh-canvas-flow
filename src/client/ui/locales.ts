@@ -161,6 +161,9 @@ export const zh = {
   'canvas.card.editDone': '完成编辑',
   'canvas.card.resize': '拖动缩放卡片',
   // 开源编辑器（@uiw/react-md-editor）的右上角放大钮与全屏态
+  'canvas.editor.mode.preview': '只看预览',
+  'canvas.editor.mode.live': '编辑与预览同屏',
+  'canvas.editor.mode.edit': '只写源码',
   'canvas.editor.fullscreen': '放大编辑器（全屏）',
   'canvas.editor.exitFullscreen': '退出全屏',
   'canvas.editor.fullscreenTitle': '全屏编辑 · 左边写，右边实时预览',
@@ -496,6 +499,9 @@ export const en = {
   'canvas.card.editDone': 'Done editing',
   'canvas.card.resize': 'Drag to resize the card',
   // Open-source editor (@uiw/react-md-editor): maximize button and fullscreen state
+  'canvas.editor.mode.preview': 'Preview only',
+  'canvas.editor.mode.live': 'Edit and preview side by side',
+  'canvas.editor.mode.edit': 'Source only',
   'canvas.editor.fullscreen': 'Maximize editor (fullscreen)',
   'canvas.editor.exitFullscreen': 'Exit fullscreen',
   'canvas.editor.fullscreenTitle': 'Fullscreen editing · write on the left, live preview on the right',

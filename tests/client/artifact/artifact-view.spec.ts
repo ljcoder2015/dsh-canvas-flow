@@ -512,6 +512,37 @@ describe('markdown rendering', () => {
     const html = renderMarkdown('```\n![x](y.png)\n```', { imageSrc: (src) => src })
     expect(html).not.toContain('<img')
   })
+
+  it('renders a GFM pipe table with a header and aligned body cells', () => {
+    const html = renderMarkdown(['| 名称 | 数量 |', '|:-----|-----:|', '| 苹果 | 3 |', '| 梨 | 12 |'].join('\n'))
+    expect(html).toContain('<table class="dsh-md-table">')
+    expect(html).toContain('<thead><tr>')
+    expect(html).toContain('<th style="text-align:left">名称</th>')
+    expect(html).toContain('<th style="text-align:right">数量</th>')
+    expect(html).toContain('<td style="text-align:left">苹果</td>')
+    expect(html).toContain('<td style="text-align:right">12</td>')
+    expect(html).toContain('</tbody></table>')
+  })
+
+  it('escapes cell markup and keeps inline formatting inside cells', () => {
+    const html = renderMarkdown(['| A | B |', '|---|---|', '| <b>x</b> | **粗** |'].join('\n'))
+    expect(html).not.toContain('<b>')
+    expect(html).toContain('&lt;b&gt;x&lt;/b&gt;')
+    expect(html).toContain('<strong>粗</strong>')
+  })
+
+  it('does not turn a lone pipe line or a mismatched separator into a table', () => {
+    expect(renderMarkdown('a | b')).not.toContain('<table')
+    // 分隔行的列数与表头不一致：按普通正文走，不留一张残表。
+    expect(renderMarkdown('| a | b |\n|---|\n| 1 | 2 |')).not.toContain('<table')
+  })
+
+  it('allows escaped pipes in cells and leading/trailing pipes are optional', () => {
+    const html = renderMarkdown(['a \\| b | c', '--- | ---', 'x | y'].join('\n'))
+    expect(html).toContain('<table class="dsh-md-table">')
+    expect(html).toContain('a | b')
+    expect(html).toContain('<td>x</td>')
+  })
 })
 
 describe('delimited parsing', () => {

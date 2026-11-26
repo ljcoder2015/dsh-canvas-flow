@@ -12,12 +12,11 @@
  * 卡上其余的状态都留在宿主那边：会话 running 时 card-state 亮起流光，那是唯一的
  * 「正在产出」信号；卡面自己不另设灯、不猜会话。
  */
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { BoardCard, CardSize, CardSummary, Point } from '../../../types.ts'
 import type { CardState } from '../../wire/session-read.ts'
 import type { CanvasBridge } from '../../wire/bridge.ts'
 import type { Translate } from '../../ui/locales.ts'
-import { renderMarkdown } from '../../artifact/viewers/markdown.ts'
 import { markdownImageSrc } from '../../artifact/viewers/markdown-image.ts'
 import { AUTOSAVE_SETTLE_MS } from '../../artifact/editing/autosave.ts'
 import { MarkdownEditor } from '../../artifact/editing/markdown-editor.tsx'
@@ -50,6 +49,8 @@ export interface CardTileProps {
   onMove: (cardId: string, position: Point) => void
   /** Called while a drag is in flight so the source edges can follow the card; `undefined` ends it. */
   onDragMove: (cardId: string, position: Point | undefined) => void
+  /** Called while a resize is in flight so the selection cluster (pill + composer) follows; `undefined` ends it. */
+  onResizeMove: (cardId: string, size: CardSize | undefined) => void
   /** Start dragging a source edge from one of this card's ports. */
   onConnectStart: (cardId: string, side: 'in' | 'out', at: { clientX: number; clientY: number }) => void
   /** Finish a source edge on one of this card's ports. */
@@ -74,13 +75,24 @@ function previewLines(summary: CardSummary | undefined, fallback: string): strin
 }
 
 /**
- * 补齐被截断的 markdown 围栏。
- * `head` 是按字符数硬切的，可能正好落在一段未闭合的 ``` 围栏中间；不补的话，
- * 渲染器把围栏记号当正文画出来。围栏记号出现奇数次＝有一段没闭合，补一个收尾。
+ * 编辑器模式钮的图标：一个外框 + 左右两半，谁展开谁就是实心。
+ *
+ * - `edit`：左半展开、右半收起（只剩一道竖条）
+ * - `live`：两半都展开
+ * - `preview`：右半展开、左半收起
+ * 用 SVG 而不是字体字形—— glyph 在不同系统上的字形差异很大，而这三枚要一眼看出
+ * 「左 / 中 / 右」三种展开收起。
  */
-function balancedFences(head: string): string {
-  const marks = head.match(/```/g)?.length ?? 0
-  return marks % 2 === 1 ? `${head}\n\`\`\`` : head
+function ModeIcon({ mode }: { mode: 'preview' | 'live' | 'edit' }) {
+  const left = mode !== 'preview'
+  const right = mode !== 'edit'
+  return (
+    <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true" focusable="false">
+      <rect x="0.5" y="1.5" width="11" height="9" rx="1" fill="none" stroke="currentColor" strokeWidth="1" />
+      <rect x="2" y="3" width="3.5" height="6" rx="0.5" fill={left ? 'currentColor' : 'none'} opacity={left ? 1 : 0.35} />
+      <rect x="6.5" y="3" width="3.5" height="6" rx="0.5" fill={right ? 'currentColor' : 'none'} opacity={right ? 1 : 0.35} />
+    </svg>
+  )
 }
 
 /** 应用卡的迷你帧：入口页跑在一个缩到一半的沙箱 iframe 里，不接指针、不进 Tab 序。 */
@@ -130,10 +142,10 @@ function MediaPreview({ asset, face, t }: { asset: MediaAsset; face: MediaFace; 
 export function CardTile(props: CardTileProps) {
   const {
     card, state, summary, projectId, bridge, selected, connecting, linkOver, zoom, t,
-    onSelect, onMove, onDragMove, onConnectStart, onConnectDrop, onActivate, onRename, onResize, onSaved,
+    onSelect, onMove, onDragMove, onResizeMove, onConnectStart, onConnectDrop, onActivate, onRename, onResize, onSaved,
   } = props
   const [offset, setOffset] = useState<Point | undefined>(undefined)
-  const drag = useRef<{ x: number; y: number; moved: boolean; name: boolean; preview: boolean } | undefined>(undefined)
+  const drag = useRef<{ x: number; y: number; moved: boolean; name: boolean } | undefined>(undefined)
 
   /**
    * 名字面上的就地改名（F1.12）。判据落在既有那条 `moved` 上：没动过＝点，动过＝拖。
@@ -141,7 +153,6 @@ export function CardTile(props: CardTileProps) {
    */
   const [renaming, setRenaming] = useState(false)
   const nameRef = useRef<HTMLDivElement | null>(null)
-  const previewRef = useRef<HTMLDivElement | null>(null)
   const inputRef = useRef<HTMLInputElement | null>(null)
   const cancelled = useRef(false)
 
@@ -183,6 +194,8 @@ export function CardTile(props: CardTileProps) {
     const next = clampCardSize(started.width + (event.clientX - started.x) / zoom, started.height + (event.clientY - started.y) / zoom)
     resized.current = next
     setSizeOverride(next)
+    // 每帧把夹过的尺寸报给画布：选中胶囊与底部提示词框按这张卡的实时尺寸重新落位。
+    onResizeMove(card.id, next)
   }
   const resizeUp = (event: React.PointerEvent<HTMLSpanElement>) => {
     const started = resizing.current
@@ -192,15 +205,24 @@ export function CardTile(props: CardTileProps) {
     const landed = resized.current
     resized.current = undefined
     setSizeOverride(undefined)
+    onResizeMove(card.id, undefined)
     if (landed !== undefined) onResize(card.id, landed)
   }
 
-  // ── 就地编辑（仅文本卡）：左边写、右边实时渲染，同屏所见即所得 ────────────────
-  const [editing, setEditing] = useState(false)
+  // kind 以盘面证据（summary）为准：旧板上的记录可能盖着归并前的章（site/webapp），
+  // 重探出来的 kind 才是当前类型表认的那一个（app）。
+  const kind = summary?.kind ?? card.kind
+
+  // ── 文本卡就是编辑器：挂载即开，默认只展开预览 ────────────────────────────────
+  // 不需要「点一下才进入编辑」那一步。编辑器本体一直在卡上，默认 preview 面只看渲染；
+  // 要写字时用编辑器工具条上的模式钮切到 live / edit。整篇文字挂载时读一次，之后草稿
+  // 由 onChange 接管，停手自动落盘。
   /** 放大钮挂在卡头右上角；开着的是同一份草稿，只是搬进铺满视口的那一层。 */
   const [editorFullscreen, setEditorFullscreen] = useState(false)
-  const [textLoading, setTextLoading] = useState(false)
-  const [draft, setDraft] = useState('')
+  /** 编辑器的模式（预览 / 同屏 / 只写）：三枚钮从工具条挪到卡头，默认只展开预览。 */
+  const [previewMode, setPreviewMode] = useState<'preview' | 'live' | 'edit'>('preview')
+  const [textLoading, setTextLoading] = useState(kind === 'markdown')
+  const [draft, setDraft] = useState(summary?.head ?? '')
   const draftRef = useRef('')
   const savedRef = useRef('')
   const [textError, setTextError] = useState('')
@@ -226,39 +248,35 @@ export function CardTile(props: CardTileProps) {
     }
   }
 
-  const beginEdit = (): void => {
-    if (kind !== 'markdown' || editing) return
-    setEditing(true)
-    setTextError('')
+  // 挂载时把整篇产物读回来。草稿先用摘要里的头部顶上（避免一帧空白），读回后替换成
+  // 全文；用户若在读完之前就打了字，那一次回读不覆盖已经写下的内容。
+  useEffect(() => {
+    if (kind !== 'markdown') return
+    let cancelled = false
     setTextLoading(true)
-    draftRef.current = ''
-    savedRef.current = ''
-    setDraft('')
     void bridge.readArtifact(projectId, card.id).then(
       (view) => {
+        if (cancelled) return
         const text = view.text ?? ''
-        draftRef.current = text
-        savedRef.current = text
-        setDraft(text)
+        if (draftRef.current === (summary?.head ?? '')) {
+          draftRef.current = text
+          savedRef.current = text
+          setDraft(text)
+        }
         setTextLoading(false)
       },
       (reason: unknown) => {
+        if (cancelled) return
         setTextError(reason instanceof Error ? reason.message : t('canvas.error.unknown'))
         setTextLoading(false)
       },
     )
-  }
-
-  const endEdit = (): void => {
-    if (saveTimer.current !== undefined) {
-      window.clearTimeout(saveTimer.current)
-      saveTimer.current = undefined
+    return () => {
+      cancelled = true
     }
-    if (draftRef.current !== savedRef.current) void flushText(draftRef.current)
-    setEditing(false)
-    setEditorFullscreen(false)
-    setTextError('')
-  }
+    // bridge / projectId / card.id 稳定；summary.head 只作初值，不进依赖，免得板面每次
+    // 重读都把正在编辑的草稿重置一遍。
+  }, [kind, projectId, card.id, bridge])
 
   const changeDraft = (value: string): void => {
     draftRef.current = value
@@ -272,7 +290,7 @@ export function CardTile(props: CardTileProps) {
 
   // ⌘/Ctrl+S：编辑面上是「立刻写」，停止的 800ms 节流在这一按里作废。
   useEffect(() => {
-    if (!editing) return
+    if (kind !== 'markdown') return
     const onKey = (event: KeyboardEvent): void => {
       if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 's') return
       event.preventDefault()
@@ -291,19 +309,7 @@ export function CardTile(props: CardTileProps) {
   // 唯一尺寸来源：用户拖过角就按那个尺寸，其余按产物比例或默认 16:9。
   const size = sizeOverride ?? sizeOfCard(card)
 
-  // ── 预览按 kind 分派 ────────────────────────────────────────────────────────
-  // kind 以盘面证据（summary）为准：旧板上的记录可能盖着归并前的章（site/webapp），
-  // 重探出来的 kind 才是当前的类型表认的那一个（app）。
-  const kind = summary?.kind ?? card.kind
-  const mdHtml = useMemo(
-    () =>
-      kind === 'markdown' && summary !== undefined && summary.head !== ''
-        ? renderMarkdown(balancedFences(summary.head), {
-            imageSrc: (src) => markdownImageSrc(projectId, card.file, src),
-          })
-        : '',
-    [kind, summary, projectId, card.file],
-  )
+  // ── 其余形态的预览分派 ────────────────────────────────────────────────────────
   const mediaFace = mediaFaceOf(kind)
   const media = useMediaAsset(bridge, projectId, card.id, summary?.bytes ?? 0, mediaFace !== undefined && summary !== undefined)
   useAspectReport(bridge, projectId, card.id, media, mediaFace, card.aspect)
@@ -320,7 +326,6 @@ export function CardTile(props: CardTileProps) {
       y: event.clientY,
       moved: false,
       name: nameRef.current !== null && event.target instanceof Node && nameRef.current.contains(event.target),
-      preview: previewRef.current !== null && event.target instanceof Node && previewRef.current.contains(event.target),
     }
     event.currentTarget.setPointerCapture(event.pointerId)
   }
@@ -346,9 +351,6 @@ export function CardTile(props: CardTileProps) {
       if (started?.name === true) {
         cancelled.current = false
         setRenaming(true)
-      } else if (started?.preview === true) {
-        // 文本卡正文上「按下即抬手」＝ 进去就地编辑；拖动依旧是拖卡片。
-        beginEdit()
       }
       return
     }
@@ -363,7 +365,8 @@ export function CardTile(props: CardTileProps) {
   if (linkOver) className.push('is-link-over')
   if (state === 'missing') className.push('is-absent')
   if (state === 'running') className.push('is-working')
-  if (editing) className.push('is-editing')
+  // 文本卡本体就是编辑器，常驻 is-editing（给样式一个稳定的判据，不再随点击翻转）。
+  if (kind === 'markdown') className.push('is-editing')
 
   return (
     <div
@@ -374,7 +377,7 @@ export function CardTile(props: CardTileProps) {
       onPointerMove={pointerMove}
       onPointerUp={pointerUp}
       onPointerCancel={pointerUp}
-      onDoubleClick={() => { if (!editing) onActivate(card.id) }}
+      onDoubleClick={() => onActivate(card.id)}
       role="button"
       tabIndex={0}
       title={card.file}
@@ -409,25 +412,38 @@ export function CardTile(props: CardTileProps) {
             {card.name}
           </div>
         )}
+        {/* 三枚模式钮：从编辑器工具条挪到卡头、排在放大钮左边。编辑器常驻卡上，
+            这里的切换就是改它的 preview 档；工具条那三枚已用 commandsFilter 去掉。 */}
         {kind === 'markdown' && !renaming ? (
-          <button
-            type="button"
-            className="dsh-canvas-card-editbtn"
-            title={editing ? t('canvas.card.editDone') : t('canvas.card.inlineEdit')}
-            aria-label={editing ? t('canvas.card.editDone') : t('canvas.card.inlineEdit')}
-            onPointerDown={(event) => event.stopPropagation()}
-            onDoubleClick={(event) => event.stopPropagation()}
-            onClick={(event) => {
-              event.stopPropagation()
-              if (editing) endEdit()
-              else void beginEdit()
-            }}
-          >
-            {editing ? '✓' : '✎'}
-          </button>
+          <div className="dsh-canvas-card-modes">
+            {(
+              [
+                ['preview', 'canvas.editor.mode.preview'],
+                ['live', 'canvas.editor.mode.live'],
+                ['edit', 'canvas.editor.mode.edit'],
+              ] as const
+            ).map(([mode, key]) => (
+              <button
+                key={mode}
+                type="button"
+                className={`dsh-canvas-card-modebtn${previewMode === mode ? ' is-on' : ''}`}
+                title={t(key)}
+                aria-label={t(key)}
+                aria-pressed={previewMode === mode}
+                onPointerDown={(event) => event.stopPropagation()}
+                onDoubleClick={(event) => event.stopPropagation()}
+                onClick={(event) => {
+                  event.stopPropagation()
+                  setPreviewMode(mode)
+                }}
+              >
+                <ModeIcon mode={mode} />
+              </button>
+            ))}
+          </div>
         ) : null}
-        {/* 放大编辑器：从编辑器内部挪到卡片右上角。没在编辑时点它，先开编辑器再直接
-            进全屏；工具条那枚内置的全屏钮已经用 commandsFilter 去掉，这里是唯一入口。 */}
+        {/* 放大编辑器：从编辑器内部挪到卡片右上角。编辑器常驻卡上，这一枚只管把
+            同一份草稿搬进铺满视口的那一层；工具条那枚内置全屏钮已用 commandsFilter 去掉。 */}
         {kind === 'markdown' && !renaming ? (
           <button
             type="button"
@@ -438,12 +454,7 @@ export function CardTile(props: CardTileProps) {
             onDoubleClick={(event) => event.stopPropagation()}
             onClick={(event) => {
               event.stopPropagation()
-              if (editorFullscreen) {
-                setEditorFullscreen(false)
-                return
-              }
-              if (!editing) void beginEdit()
-              setEditorFullscreen(true)
+              setEditorFullscreen((value) => !value)
             }}
           >
             {editorFullscreen ? '⤡' : '⛶'}
@@ -451,8 +462,8 @@ export function CardTile(props: CardTileProps) {
         ) : null}
       </div>
 
-      <div className="dsh-canvas-card-preview" ref={previewRef}>
-        {editing ? (
+      <div className="dsh-canvas-card-preview">
+        {kind === 'markdown' ? (
           <div className="dsh-canvas-card-edit">
             {textError !== '' ? <div className="dsh-canvas-card-edit-error">{textError}</div> : null}
             {textLoading ? (
@@ -463,15 +474,12 @@ export function CardTile(props: CardTileProps) {
                 onChange={changeDraft}
                 imageSrc={(src) => markdownImageSrc(projectId, card.file, src)}
                 t={t}
+                preview={previewMode}
                 fullscreen={editorFullscreen}
                 onFullscreenChange={setEditorFullscreen}
               />
             )}
           </div>
-        ) : mdHtml !== '' ? (
-          // 文本卡片：最新原文的头部（host 截取），渲染成 markdown——大纲行是目录，
-          // 这才是文章本身。
-          <div className="dsh-canvas-card-md" dangerouslySetInnerHTML={{ __html: mdHtml }} />
         ) : media !== undefined && mediaFace !== undefined && media.status !== 'empty' ? (
           <MediaPreview asset={media} face={mediaFace} t={t} />
         ) : kind === 'design' && designShot !== undefined ? (

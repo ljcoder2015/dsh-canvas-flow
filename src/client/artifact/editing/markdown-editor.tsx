@@ -27,7 +27,7 @@ import { renderMarkdown } from '../viewers/markdown.ts'
 interface EditorProps {
   value?: string
   onChange?: (value?: string) => void
-  preview?: 'live' | 'edit' | 'preview'
+  preview?: 'preview' | 'live' | 'edit'
   height?: string | number
   visibleDragbar?: boolean
   autoFocus?: boolean
@@ -49,6 +49,11 @@ export interface MarkdownEditorProps {
   t: Translate
   autoFocus?: boolean
   /**
+   * 编辑器默认展示的那一面：`preview` 只展开预览（卡上的默认），`live` 左写右预览，
+   * `edit` 只写。编辑器工具条上的三枚模式钮仍可在运行中各档之间切。
+   */
+  preview?: 'preview' | 'live' | 'edit'
+  /**
    * 全屏状态可以由外面那张卡来管（放大钮挂在卡头右上角）；给了 `onFullscreenChange`
    * 就只听外部的，编辑器自己不再画那枚钮。弹窗里没外部控制时才用内置的那枚。
    */
@@ -67,7 +72,7 @@ export interface MarkdownEditorProps {
 const EDIT_SURFACES = '.w-md-editor-text, .w-md-editor-preview, .w-md-editor-toolbar'
 
 export function MarkdownEditor({
-  value, onChange, height = '100%', imageSrc, t, autoFocus, fullscreen: external, onFullscreenChange,
+  value, onChange, height = '100%', imageSrc, t, autoFocus, preview = 'live', fullscreen: external, onFullscreenChange,
 }: MarkdownEditorProps) {
   const [internalFullscreen, setInternalFullscreen] = useState(false)
   const controlled = onFullscreenChange !== undefined
@@ -121,15 +126,18 @@ export function MarkdownEditor({
       <MDEditor
         value={value}
         onChange={(next) => onChange(next ?? '')}
-        preview="live"
+        preview={preview}
         height={height}
         visibleDragbar={false}
         autoFocus={autoFocus ?? !fullscreen}
         highlightEnable={false}
         // 编辑器自带的那枚全屏钮把 `position:fixed` 的编辑器留在画布 DOM 里：既没有底色
         // （它的 CSS 只给了定位，没给 background），滚轮又会被画布那层原生监听吃掉。
-        // 这里只留本组件自己的放大钮 —— 它把编辑器搬进带主题的 portal。
-        commandsFilter={(command) => (command.keyCommand === 'fullscreen' ? false : command)}
+        // 三枚模式钮（edit/live/preview 共用 keyCommand='preview'）也挪到卡头上去——
+        // 那里更靠近卡片，且和放大钮排在一起。这里只留本组件自己的放大钮。
+        commandsFilter={(command) =>
+          command.keyCommand === 'fullscreen' || command.keyCommand === 'preview' ? false : command
+        }
         components={{
           preview: (source) => {
             const html = renderMarkdown(source, { imageSrc })

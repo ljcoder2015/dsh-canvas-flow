@@ -84,13 +84,52 @@ function imageTag(alt: string, src: string, options: MarkdownImageOptions | unde
 }
 
 /**
+ * 拆一行管道表格成单元格。
+ *
+ * 只认 GFM 那套：首尾的 `|` 可有可无，单元格用 `|` 分隔，`\|` 是字面竖线。
+ * 生成 HTML 之前整段已经过 escapeHtml（见 {@link inline}），这里不直接上屏任何原文。
+ */
+function tableCells(line: string): string[] | undefined {
+  const trimmed = line.trim()
+  if (trimmed === '' || !trimmed.includes('|')) return undefined
+  // 去掉首尾的装饰性竖线（转义的 `\|` 不算）。
+  const body = trimmed.replace(/(^|[^\\])\|$/, '$1').replace(/^\|/, '')
+  // 按未转义的 | 切开；先把 \| 换成哨兵，切完再换回来。
+  const cells = body
+    .replace(/\\\|/g, '\u0002')
+    .split('|')
+    .map((cell) => cell.split('\u0002').join('|').trim())
+  return cells
+}
+
+/**
+ * 分隔行 `|---|---:|:---:|` 决定每列对齐；不是分隔行返回 undefined。
+ *
+ * 每一格都得是 `---`（至少三个 `-`），两侧可选的 `:` 给出左/右/居中对齐。
+ */
+function tableAligns(line: string): ('left' | 'center' | 'right' | null)[] | undefined {
+  const cells = tableCells(line)
+  if (cells === undefined || cells.length === 0) return undefined
+  const aligns: ('left' | 'center' | 'right' | null)[] = []
+  for (const cell of cells) {
+    const match = /^(:?)-{3,}(:?)$/.exec(cell)
+    if (match === null) return undefined
+    const left = match[1] === ':'
+    const right = match[2] === ':'
+    aligns.push(left && right ? 'center' : left ? 'left' : right ? 'right' : null)
+  }
+  return aligns
+}
+
+/**
  * Render a bounded markdown subset to HTML.
  *
  * The input is artifact content — model-written, user-written, never trusted —
  * so the first transformation escapes *everything*, and every tag in the output
  * is one this function built. Supported: fenced code, headings, hr, blockquote,
- * ordered/unordered lists, bold / italic / inline code / links, paragraphs.
- * The exact subset is pinned by `tests/client/artifact/artifact-view.spec.ts`.
+ * ordered/unordered lists, bold / italic / inline code / links, paragraphs,
+ * and GFM pipe tables. The exact subset is pinned by
+ * `tests/client/artifact/artifact-view.spec.ts`.
  *
  * @param source - the markdown text.
  * @param options - image resolution (see {@link MarkdownImageOptions}); omitted,
@@ -162,8 +201,38 @@ export function renderMarkdown(source: string, options?: MarkdownImageOptions): 
     }
   }
 
-  for (const raw of withImages.split(/\r?\n/)) {
+  const lines = withImages.split(/\r?\n/)
+  for (let index = 0; index < lines.length; index += 1) {
+    const raw = lines[index] ?? ''
     const line = raw.trimEnd()
+    // 管道表格：当前行是表头、下一行是分隔行时才成立。表头单元格数必须与分隔行
+    // 一致（GFM 规矩），否则按普通正文走——一句带 | 的话不该变成一张残表。
+    const headerCells = tableCells(line)
+    const aligns = tableAligns(lines[index + 1] ?? '')
+    if (headerCells !== undefined && aligns !== undefined && headerCells.length === aligns.length) {
+      flushParagraph()
+      closeList()
+      const align = (at: number): string => {
+        const value = aligns[at]
+        return value === undefined || value === null ? '' : ` style="text-align:${value}"`
+      }
+      out.push('<table class="dsh-md-table"><thead><tr>')
+      headerCells.forEach((cell, at) => out.push(`<th${align(at)}>${inline(cell)}</th>`))
+      out.push('</tr></thead><tbody>')
+      index += 1
+      while (index + 1 < lines.length) {
+        const row = tableCells(lines[index + 1] ?? '')
+        if (row === undefined || row.length === 0) break
+        // 行里单元格多退少补，按列数对齐——少一格补空格，多出来的丢掉。
+        while (row.length < aligns.length) row.push('')
+        index += 1
+        out.push('<tr>')
+        row.slice(0, aligns.length).forEach((cell, at) => out.push(`<td${align(at)}>${inline(cell)}</td>`))
+        out.push('</tr>')
+      }
+      out.push('</tbody></table>')
+      continue
+    }
     // The sentinel is NUL — a character real prose never starts a line with,
     // and one this function consumes exactly once per fence (see `consumed`).
     // eslint-disable-next-line no-control-regex

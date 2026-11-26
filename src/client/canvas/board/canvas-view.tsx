@@ -39,6 +39,7 @@ import type { InjectFace, PropsRuntime, SnapshotSelectorHook } from '@deepseek-a
 import type {
   BoardCard,
   BoardSnapshot,
+  CardSize,
   CardSummary,
   ExportFormat,
   LastPrompt,
@@ -375,7 +376,7 @@ export function CanvasBoard(props: CanvasBoardProps) {
   const [summaries, setSummaries] = useState<Record<string, CardSummary | undefined>>({})
   const [selected, setSelected] = useState<string | undefined>()
   const [view, setView] = useState<Viewport>({ x: 0, y: 0, zoom: 1 })
-  const [dragging, setDragging] = useState<{ cardId: string; position: Point } | undefined>()
+  const [dragging, setDragging] = useState<{ cardId: string; position: Point; size?: CardSize } | undefined>()
   const [linkFrom, setLinkFrom] = useState<{ cardId: string; side: 'in' | 'out' } | undefined>()
   // 连线拖拽悬停在哪张卡上：碰撞高亮与「放手即关联」的判据都来自它。
   const [linkOver, setLinkOver] = useState<string | undefined>()
@@ -584,12 +585,18 @@ export function CanvasBoard(props: CanvasBoardProps) {
    * 「有几张」正是决定要不要清的理由。
    */
   const missingCount = cards.filter((card) => card.missing).length
-  // The selection cluster (pill + composer) follows the drag in flight, not the
-  // last committed seat: `dragging` carries the live position — the same signal
-  // the source edges use — so the whole cluster moves with the card per frame.
+  // The selection cluster (pill + composer) follows the drag **and the resize** in
+  // flight, not the last committed seat: `dragging` carries the live position, and
+  // a resize in flight carries the live size — the same signals the card tile uses
+  // to draw itself. So the whole cluster (toolbar, composer, source edges) moves and
+  // resizes with the card per frame, instead of jumping only on release.
   const selectionCard =
     selectedCard !== undefined && dragging !== undefined && dragging.cardId === selectedCard.id
-      ? { ...selectedCard, position: dragging.position }
+      ? {
+          ...selectedCard,
+          position: dragging.position,
+          ...(dragging.size === undefined ? {} : { size: dragging.size }),
+        }
       : selectedCard
   // ── the composer's seed (F3.9) ────────────────────────────────────────────
 
@@ -1725,7 +1732,20 @@ export function CanvasBoard(props: CanvasBoardProps) {
                 t={t}
                 onSelect={setSelected}
                 onMove={commitMove}
-                onDragMove={(cardId, position) => setDragging(position === undefined ? undefined : { cardId, position })}
+                onDragMove={(cardId, position) =>
+                  setDragging((current) => {
+                    if (position === undefined) return undefined
+                    // 拖拽与缩放共用一份在途几何：from 缩放那一帧时保留它的 size。
+                    return { cardId, position, ...(current?.size === undefined ? {} : { size: current.size }) }
+                  })
+                }
+                onResizeMove={(cardId, size) =>
+                  setDragging((current) => {
+                    if (size === undefined) return undefined
+                    const position = current?.cardId === cardId ? current.position : (cards.find((entry) => entry.id === cardId)?.position ?? { x: 0, y: 0 })
+                    return { cardId, position, size }
+                  })
+                }
                 onConnectStart={(cardId, side, at) => {
                   // 指针状态是跨拖拽复用的：不在这里同步重置，pending 线会先按
                   // 上一次拖拽的终点画一帧，再跳回本次锚点——肉眼可见地闪一下。

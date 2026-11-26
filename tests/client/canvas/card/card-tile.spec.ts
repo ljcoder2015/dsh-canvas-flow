@@ -50,7 +50,7 @@ function mediaPreviewBody(): string {
 describe('卡面的预览分派', () => {
   it('媒体那一支得是这条分派链上的一条真分支', () => {
     const source = read(TILE)
-    const textBranch = source.indexOf("mdHtml !== '' ?")
+    const textBranch = source.indexOf("kind === 'markdown' ?")
     const media = source.indexOf('media !== undefined && mediaFace !== undefined')
 
     expect(textBranch, '找不到文本那一支——预览分派的形状变了').toBeGreaterThan(-1)

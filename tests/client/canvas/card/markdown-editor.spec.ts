@@ -21,8 +21,18 @@ describe('文本卡：开源编辑器的接线', () => {
   it('用 MDEditor 本体，预览槽接画布的 renderMarkdown', () => {
     expect(EDITOR).toContain("from '@uiw/react-md-editor'")
     expect(EDITOR).toContain('<MDEditor')
-    expect(EDITOR).toContain('preview="live"')
+    expect(EDITOR).toContain('preview={preview}')
+    expect(EDITOR).toContain("preview = 'live'")
     expect(EDITOR).toContain('renderMarkdown(source, { imageSrc })')
+  })
+
+  it('文本卡默认就是编辑器、只展开预览：编辑器常驻，卡上给 preview=preview', () => {
+    // 不需要「点一下才进编辑」：编辑器一直挂在卡上，默认只看渲染。
+    expect(TILE).toContain('preview={previewMode}')
+    expect(TILE).toContain("useState(kind === 'markdown')") // 挂载即读全文
+    expect(TILE).not.toContain('beginEdit')
+    expect(TILE).not.toContain('canvas.card.inlineEdit') // 那枚「进入编辑」的钮已移除
+    expect(EDITOR).toContain("preview?: 'preview' | 'live' | 'edit'")
   })
 
   it('拖动的是卡片，但工具条归工具条：按钮按下不能被卡片的指针捕获吃掉', () => {
@@ -40,6 +50,24 @@ describe('文本卡：开源编辑器的接线', () => {
     expect(TILE).toContain('<MarkdownEditor')
     expect(EDITOR).toContain("height = '100%'")
     expect(EDITOR).toContain('visibleDragbar={false}')
+  })
+
+  it('三枚模式钮从工具条挪到卡头、排在放大钮左边', () => {
+    // 工具条里去掉（edit/live/preview 共用 keyCommand='preview'）。
+    expect(EDITOR).toContain("command.keyCommand === 'preview' ? false : command")
+    // 卡头上三枚，先于放大钮渲染，受卡上的 previewMode 控制。
+    const modes = TILE.indexOf('<div className="dsh-canvas-card-modes">')
+    const maximize = TILE.indexOf('className="dsh-canvas-card-editbtn"', modes)
+    expect(modes).toBeGreaterThan(-1)
+    expect(maximize).toBeGreaterThan(modes)
+    expect(TILE).toContain("<ModeIcon mode={mode} />")
+    // 图标是「左中右展开收起」：半边实心表示该侧展开，收起侧只剩淡框。
+    expect(TILE).toContain('const left = mode !== \'preview\'')
+    expect(TILE).toContain('const right = mode !== \'edit\'')
+    expect(TILE).toContain("['preview', 'canvas.editor.mode.preview']")
+    expect(TILE).toContain("['live', 'canvas.editor.mode.live']")
+    expect(TILE).toContain("['edit', 'canvas.editor.mode.edit']")
+    expect(TILE).toContain('preview={previewMode}')
   })
 
   it('放大钮在卡片右上角，不在编辑器内部：编辑器只听外部传进来的全屏状态', () => {
@@ -79,7 +107,7 @@ describe('文本卡：开源编辑器的接线', () => {
   })
 
   it('去掉编辑器内置的那枚透明全屏钮，只留本组件的 portal', () => {
-    expect(EDITOR).toContain("command.keyCommand === 'fullscreen' ? false : command")
+    expect(EDITOR).toContain("command.keyCommand === 'fullscreen' || command.keyCommand === 'preview' ? false : command")
     expect(EDITOR).not.toContain('fullscreen={fullscreen}')
   })
 })
