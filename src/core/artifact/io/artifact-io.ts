@@ -1025,9 +1025,14 @@ export class ArtifactIo {
         } catch {
           continue
         }
+        // 目录形态绑定的是**入口页那一个文件**（F1.12 的另一半判据）：应用是
+        // `index.html`，Godot 是 `project.godot`。这里推的是**实际匹配到的那一个名字**——
+        // 曾经写死 `index.html`，在入口页只有一种名字时是无害的冗余，Godot 入口页加入后
+        // 就成了静默的断路：推出的路径不存在，`facts.present` 为假，候选在上游被丢弃，
+        // 目录形态的孤儿产物从此收不回来（跨机器同步丢板面时正是这一条挡住了恢复）。
         const entry = inner.find((item) => isEntryPage(item.name))
         if (entry !== undefined) {
-          found.push(`${prefix}${child.name}/index.html`)
+          found.push(`${prefix}${child.name}/${entry.name}`)
           continue
         }
         for (const grandchild of inner) {

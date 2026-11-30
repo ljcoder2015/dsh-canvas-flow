@@ -74,27 +74,6 @@ function previewLines(summary: CardSummary | undefined, fallback: string): strin
   return prose.length > 0 ? prose.slice(0, 4) : [fallback]
 }
 
-/**
- * 编辑器模式钮的图标：一个外框 + 左右两半，谁展开谁就是实心。
- *
- * - `edit`：左半展开、右半收起（只剩一道竖条）
- * - `live`：两半都展开
- * - `preview`：右半展开、左半收起
- * 用 SVG 而不是字体字形—— glyph 在不同系统上的字形差异很大，而这三枚要一眼看出
- * 「左 / 中 / 右」三种展开收起。
- */
-function ModeIcon({ mode }: { mode: 'preview' | 'live' | 'edit' }) {
-  const left = mode !== 'preview'
-  const right = mode !== 'edit'
-  return (
-    <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true" focusable="false">
-      <rect x="0.5" y="1.5" width="11" height="9" rx="1" fill="none" stroke="currentColor" strokeWidth="1" />
-      <rect x="2" y="3" width="3.5" height="6" rx="0.5" fill={left ? 'currentColor' : 'none'} opacity={left ? 1 : 0.35} />
-      <rect x="6.5" y="3" width="3.5" height="6" rx="0.5" fill={right ? 'currentColor' : 'none'} opacity={right ? 1 : 0.35} />
-    </svg>
-  )
-}
-
 /** 应用卡的迷你帧：入口页跑在一个缩到一半的沙箱 iframe 里，不接指针、不进 Tab 序。 */
 function FramePreview({ html, title }: { html: string; title: string }) {
   return (
@@ -219,8 +198,6 @@ export function CardTile(props: CardTileProps) {
   // 由 onChange 接管，停手自动落盘。
   /** 放大钮挂在卡头右上角；开着的是同一份草稿，只是搬进铺满视口的那一层。 */
   const [editorFullscreen, setEditorFullscreen] = useState(false)
-  /** 编辑器的模式（预览 / 同屏 / 只写）：三枚钮从工具条挪到卡头，默认只展开预览。 */
-  const [previewMode, setPreviewMode] = useState<'preview' | 'live' | 'edit'>('preview')
   const [textLoading, setTextLoading] = useState(kind === 'markdown')
   const [draft, setDraft] = useState(summary?.head ?? '')
   const draftRef = useRef('')
@@ -412,36 +389,6 @@ export function CardTile(props: CardTileProps) {
             {card.name}
           </div>
         )}
-        {/* 三枚模式钮：从编辑器工具条挪到卡头、排在放大钮左边。编辑器常驻卡上，
-            这里的切换就是改它的 preview 档；工具条那三枚已用 commandsFilter 去掉。 */}
-        {kind === 'markdown' && !renaming ? (
-          <div className="dsh-canvas-card-modes">
-            {(
-              [
-                ['preview', 'canvas.editor.mode.preview'],
-                ['live', 'canvas.editor.mode.live'],
-                ['edit', 'canvas.editor.mode.edit'],
-              ] as const
-            ).map(([mode, key]) => (
-              <button
-                key={mode}
-                type="button"
-                className={`dsh-canvas-card-modebtn${previewMode === mode ? ' is-on' : ''}`}
-                title={t(key)}
-                aria-label={t(key)}
-                aria-pressed={previewMode === mode}
-                onPointerDown={(event) => event.stopPropagation()}
-                onDoubleClick={(event) => event.stopPropagation()}
-                onClick={(event) => {
-                  event.stopPropagation()
-                  setPreviewMode(mode)
-                }}
-              >
-                <ModeIcon mode={mode} />
-              </button>
-            ))}
-          </div>
-        ) : null}
         {/* 放大编辑器：从编辑器内部挪到卡片右上角。编辑器常驻卡上，这一枚只管把
             同一份草稿搬进铺满视口的那一层；工具条那枚内置全屏钮已用 commandsFilter 去掉。 */}
         {kind === 'markdown' && !renaming ? (
@@ -450,7 +397,10 @@ export function CardTile(props: CardTileProps) {
             className="dsh-canvas-card-editbtn"
             title={editorFullscreen ? t('canvas.editor.exitFullscreen') : t('canvas.editor.fullscreen')}
             aria-label={editorFullscreen ? t('canvas.editor.exitFullscreen') : t('canvas.editor.fullscreen')}
-            onPointerDown={(event) => event.stopPropagation()}
+            onPointerDown={(event) => {
+              onSelect(card.id)
+              event.stopPropagation()
+            }}
             onDoubleClick={(event) => event.stopPropagation()}
             onClick={(event) => {
               event.stopPropagation()
@@ -474,7 +424,7 @@ export function CardTile(props: CardTileProps) {
                 onChange={changeDraft}
                 imageSrc={(src) => markdownImageSrc(projectId, card.file, src)}
                 t={t}
-                preview={previewMode}
+                onInteract={() => onSelect(card.id)}
                 fullscreen={editorFullscreen}
                 onFullscreenChange={setEditorFullscreen}
               />

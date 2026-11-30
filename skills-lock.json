@@ -1,0 +1,19 @@
+{
+  "version": 2,
+  "skills": {
+    "byted-ark-seedance-skill": {
+      "source": "skills.volces.com",
+      "sourceUrl": "https://skills.volces.com/skills/volcengine/agentplan",
+      "sourceType": "well-known",
+      "computedHash": "078f9552f593cbc3a87ec41d883af0e4087c4f48be4d6c147798872d8e672be5",
+      "wellKnownDigest": "sha256:8205775c76e7ce03e9fa3ff5e0d75f23fd2f450e4f6004b139778406e3ac58ba"
+    },
+    "byted-ark-seedream-skill": {
+      "source": "skills.volces.com",
+      "sourceUrl": "https://skills.volces.com/skills/volcengine/agentplan",
+      "sourceType": "well-known",
+      "computedHash": "6558626bf52986e1a904261a53756e4d37626caaaa350751496fda0315566c62",
+      "wellKnownDigest": "sha256:6aeaf18d9854197f32aeaf31cc4b7fb832e4315087e2454b37b80bb741e724e0"
+    }
+  }
+}

@@ -142,6 +142,8 @@ export interface CardSelectionProps {
   onRemove: () => void
   /** Declare an edge from `sourceId` and push its digest into the session. */
   onAddMaterial: (sourceId: string) => void
+  /** `@` 选中一张卡时建一条引用边（与 ⊕ 菜单同一条路，不必再点一次）。 */
+  onReferencePick: (sourceCardId: string) => void
   /**
    * Hand this card's materials over as file references.
    *
@@ -335,6 +337,7 @@ export interface ComposerBodyProps {
   onDraftChange: (text: string) => void
   onSend: () => void
   onAddMaterial: (sourceId: string) => void
+  onReferencePick: (sourceCardId: string) => void
   onReferenceMaterials: () => void
   onDropMaterial: (sourceId: string) => void
   /**
@@ -363,7 +366,7 @@ export interface ComposerBodyProps {
 export function ComposerBody(props: ComposerBodyProps) {
   const {
     t, bridge, card, summary, materials, others, draft, onDraftChange, onSend,
-    onAddMaterial, onReferenceMaterials, onDropMaterial, corner, fullscreen, inputHeight, inputRef, grip,
+    onAddMaterial, onReferencePick, onReferenceMaterials, onDropMaterial, corner, fullscreen, inputHeight, inputRef, grip,
   } = props
   const [menu, setMenu] = useState(false)
   /** 输入框里光标前那半枚 `@查询`；`null` = 没在打引用。菜单开不开就看它。 */
@@ -475,6 +478,9 @@ export function ComposerBody(props: ComposerBodyProps) {
   /** 选中一枚：插进输入框（插完查询那半枚已被顶掉），菜单收起。 */
   const choose = (option: ReferenceOption | undefined): void => {
     if (option === undefined) return
+    // @ 一张卡就是把它当作材料：除了记号和会话里的文件引用，画布上也画出那条边。
+    // 已有的边不重复建（linkSource 自己判重），⊕ 菜单那条路走的也是同一个下游函数。
+    onReferencePick(option.cardId)
     slot.current?.insertMention(option.mention)
     setQuery(null)
     setAnchor(null)
@@ -700,7 +706,7 @@ export function ComposerBody(props: ComposerBodyProps) {
  */
 export function CardSelection(props: CardSelectionProps) {
   const {
-    bridge, card, summary, materials, others, t, draft, onAddMaterial, onReferenceMaterials, onDropMaterial,
+    bridge, card, summary, materials, others, t, draft, onAddMaterial, onReferencePick, onReferenceMaterials, onDropMaterial,
     onExpand, onDraftChange, onSend, zoom, size, onResize,
   } = props
 
@@ -861,6 +867,7 @@ export function CardSelection(props: CardSelectionProps) {
           onDraftChange={onDraftChange}
           onSend={onSend}
           onAddMaterial={onAddMaterial}
+          onReferencePick={onReferencePick}
           onReferenceMaterials={onReferenceMaterials}
           onDropMaterial={onDropMaterial}
           corner={{ glyph: '⤢', label: t('canvas.composer.enlarge'), onClick: onExpand }}

@@ -5,7 +5,9 @@ export default tseslint.config(
   // `lib/**` is build output. `.workbuddy/**` is project tooling and scratch
   // space (E2E probes, the dev-service home, memory notes) — Node-side scripts
   // that are not part of the plugin and are not written against these rules.
-  { ignores: ['lib/**', 'node_modules/**', '.workbuddy/**'] },
+  // `.agents/**` / `skills/**` / `.npm-cache/**` are the same kind of neighbor:
+  // skills and caches installed here by agent sessions, never plugin source.
+  { ignores: ['lib/**', 'node_modules/**', '.workbuddy/**', '.agents/**', 'skills/**', '.npm-cache/**'] },
   eslint.configs.recommended,
   ...tseslint.configs.recommended,
   {

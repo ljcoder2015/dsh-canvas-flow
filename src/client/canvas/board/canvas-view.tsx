@@ -1811,6 +1811,7 @@ export function CanvasBoard(props: CanvasBoardProps) {
                   setRemoval(selectionCard.id)
                 }}
                 onAddMaterial={(sourceId) => addMaterial(selectionCard, sourceId)}
+                onReferencePick={(sourceId) => addMaterial(selectionCard, sourceId)}
                 onReferenceMaterials={() => referenceMaterials(selectionCard)}
                 onDropMaterial={dropMaterial}
                 onExpand={() => setExpanded(true)}
@@ -2007,6 +2008,7 @@ export function CanvasBoard(props: CanvasBoardProps) {
             onDraftChange={(text) => editDraft(selectedCard.id, text)}
             t={t}
             onAddMaterial={(sourceId) => addMaterial(selectedCard, sourceId)}
+            onReferencePick={(sourceId) => addMaterial(selectedCard, sourceId)}
             onReferenceMaterials={() => referenceMaterials(selectedCard)}
             onDropMaterial={dropMaterial}
             onClose={() => setExpanded(false)}
@@ -2062,6 +2064,7 @@ function PromptModal(props: {
   onDraftChange: (text: string) => void
   t: Translate
   onAddMaterial: (sourceId: string) => void
+  onReferencePick: (sourceCardId: string) => void
   onReferenceMaterials: () => void
   onDropMaterial: (sourceId: string) => void
   onClose: () => void
@@ -2069,7 +2072,7 @@ function PromptModal(props: {
 }) {
   const {
     card, summary, materials, others, bridge, draft, onDraftChange, t,
-    onAddMaterial, onReferenceMaterials, onDropMaterial, onClose, onSend,
+    onAddMaterial, onReferencePick, onReferenceMaterials, onDropMaterial, onClose, onSend,
   } = props
 
   // Escape is the modal's dismiss; focus starts in the textarea.
@@ -2114,6 +2117,7 @@ function PromptModal(props: {
             onDraftChange={onDraftChange}
             onSend={onSend}
             onAddMaterial={onAddMaterial}
+            onReferencePick={onReferencePick}
             onReferenceMaterials={onReferenceMaterials}
             onDropMaterial={onDropMaterial}
             fullscreen

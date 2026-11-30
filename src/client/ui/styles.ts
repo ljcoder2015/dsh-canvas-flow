@@ -218,11 +218,15 @@ body[data-ds-dark-theme] .dsh-canvas-root{
 /* 编辑器模式钮（从工具条挪到卡头、排在放大钮左边）：三枚一组，选中那枚落成强调底。
    同样常驻显示——卡头现在就是一条小型工具条，不需要 hover 才出现。 */
 .dsh-canvas-card-modes{display:flex;align-items:center;gap:2px;flex:none}
-.dsh-canvas-card-modebtn{flex:none;width:18px;height:18px;padding:0;border:none;border-radius:5px;
-  background:var(--dsh-soft);color:var(--dsh-fg-2);cursor:pointer;
+.dsh-canvas-card-modebtn{flex:none;width:18px;height:18px;padding:0;border:1px solid transparent;box-sizing:border-box;
+  border-radius:5px;background:var(--dsh-soft);color:var(--dsh-fg-2);cursor:pointer;
   font:12px/18px var(--dsh-font)}
-.dsh-canvas-card-modebtn.is-on{background:var(--dsh-breeze);color:var(--dsh-on-accent)}
 .dsh-canvas-card-modebtn:hover{background:var(--dsh-hl);color:var(--dsh-fg)}
+/* 选中态必须压过 hover：两者特异性相同，规则顺序在后的一方赢。原来 is-on 写在 hover
+   前面，鼠标停在钮上（点完还在上面）时 hover 的浅灰把 emphasis 的蓝盖掉，于是三枚
+   看起来一模一样。这里把 is-on 连同 is-on:hover 一起放到最后，并用边框再补一层 cues。 */
+.dsh-canvas-card-modebtn.is-on,.dsh-canvas-card-modebtn.is-on:hover{
+  background:var(--dsh-breeze);border-color:var(--dsh-breeze);color:var(--dsh-on-accent)}
 /* 文本卡右下角的缩放把柄：两条短线画出「从这里拖」；hover / 选中显形，
    指针事件留给它自己（拖角不能顺手把整张卡拖走）。 */
 .dsh-canvas-card-resize{position:absolute;right:0;bottom:0;width:16px;height:16px;z-index:3;
@@ -246,24 +250,43 @@ body[data-ds-dark-theme] .dsh-canvas-root{
 .dsh-canvas-card-edit-preview img{display:block;max-width:100%;height:auto;margin:0 0 4px;border-radius:4px}
 .dsh-canvas-card-edit-error{flex:none;margin-bottom:4px;padding:2px 5px;border-radius:4px;
   background:var(--dsh-slot);color:var(--dsh-sunset);font:10px/14px var(--dsh-font)}
-/* ── 开源编辑器（@uiw/react-md-editor）在卡上 / 全屏 ──────────────────────
-   编辑器本体只管编辑与实时预览；这里的壳负责两件画布自己的事：右上角放大钮，以及
-   全屏时铺满视口的那一层。编辑区里的指针由编辑器截断，工具条与边框留给卡片拖拽。 */
+/* ── 开源编辑器（@mdxeditor/editor，所见即所得）在卡上 / 全屏 ──────────────
+   编辑区就是渲染后的文档；这里的壳只负责右上角放大钮与全屏那一层。 */
 .dsh-canvas-mdeditor{position:relative;width:100%;height:100%;min-height:0;box-sizing:border-box}
 .dsh-canvas-mdeditor-max{position:absolute;top:3px;right:4px;z-index:5;width:20px;height:20px;padding:0;
   border:none;border-radius:5px;background:var(--dsh-soft);color:var(--dsh-fg-2);cursor:pointer;
   font:13px/20px var(--dsh-font)}
 .dsh-canvas-mdeditor-max:hover{background:var(--dsh-breeze);color:var(--dsh-on-accent)}
-.dsh-canvas-mdeditor .w-md-editor{box-shadow:none;border-color:var(--dsh-hairline);background:var(--dsh-card)}
-.dsh-canvas-mdeditor .w-md-editor-toolbar{min-height:24px;padding:2px 4px;background:var(--dsh-card);
-  border-bottom-color:var(--dsh-hairline)}
-.dsh-canvas-mdeditor .w-md-editor-toolbar li>button{color:var(--dsh-fg-2)}
-.dsh-canvas-mdeditor .w-md-editor-text{color:var(--dsh-fg)}
-.dsh-canvas-mdeditor .w-md-editor-preview{background:var(--dsh-card);color:var(--dsh-fg-2)}
-.dsh-canvas-mdeditor-preview{font:11px/15px var(--dsh-font);padding:4px 8px}
-.dsh-canvas-mdeditor-preview>*:first-child{margin-top:0}
-.dsh-canvas-mdeditor-preview p{margin:0 0 3px}
-.dsh-canvas-mdeditor-preview img{max-width:100%;height:auto;border-radius:4px;margin:0 0 4px}
+/* 空行最左侧的「+」与插入菜单：定位在编辑器壳里，跟着空块的顶边走。 */
+.dsh-canvas-blockinsert{position:absolute;left:0;z-index:6}
+.dsh-canvas-blockinsert-plus{width:16px;height:16px;padding:0;border:1px solid var(--dsh-hairline);
+  border-radius:4px;background:var(--dsh-card);color:var(--dsh-fg-3);cursor:pointer;
+  font:13px/14px var(--dsh-font)}
+.dsh-canvas-blockinsert-plus:hover{background:var(--dsh-breeze);color:var(--dsh-on-accent)}
+.dsh-canvas-blockinsert-menu{position:absolute;left:18px;top:0;display:flex;flex-direction:column;
+  gap:2px;padding:5px;border:1px solid var(--dsh-hairline);border-radius:8px;
+  background:var(--dsh-card);box-shadow:0 2px 10px rgba(0,0,0,.16);min-width:224px}
+.dsh-canvas-blockinsert-row{display:flex;flex-wrap:wrap;gap:2px}
+.dsh-canvas-blockinsert-sep{height:1px;background:var(--dsh-hairline);margin:2px 0}
+.dsh-canvas-blockinsert-menu button{flex:none;min-width:26px;height:26px;padding:0 5px;border:none;border-radius:5px;
+  background:transparent;color:var(--dsh-fg-2);cursor:pointer;
+  font:600 12px/26px var(--dsh-font);text-align:center}
+.dsh-canvas-blockinsert-menu button:hover{background:var(--dsh-hl);color:var(--dsh-fg)}
+/* 编辑器本体铺满卡片给的那块地方；mdxeditor-full-height 让内容区自己 overflow:auto，
+   于是滚轮归它（wheel-owner 的 SELF_SCROLLING 也点名了那个类），画布不会把它卷走。 */
+.dsh-canvas-mdeditor .dsh-canvas-wysiwyg-shell{height:100%;min-height:0}
+.dsh-canvas-mdeditor .mdxeditor{border:none;background:var(--dsh-card);color:var(--dsh-fg);height:100%;min-height:0}
+/* 这两条同时被 wheel-owner 的 SELF_SCROLLING 点名：必须是真能滚的盒子，否则滚轮归它们
+   等于什么也不发生（画布也不再接管）。MDXEditor 自己的 full-height 规则带前缀，这里给
+   不带前缀的同一条声明，两处保持一致。 */
+.mdxeditor-contenteditable-wrapper{overflow:auto;min-height:0}
+.mdxeditor-root-contenteditable{overflow:auto;min-height:0}
+.dsh-canvas-wysiwyg{padding:4px 8px;font:11px/16px var(--dsh-font);color:var(--dsh-fg)}
+.dsh-canvas-wysiwyg>*:first-child{margin-top:0}
+.dsh-canvas-wysiwyg p{margin:0 0 4px}
+.dsh-canvas-wysiwyg img{max-width:100%;height:auto;border-radius:4px;margin:0 0 4px}
+.dsh-canvas-wysiwyg table{border-collapse:collapse}
+.dsh-canvas-wysiwyg th,.dsh-canvas-wysiwyg td{border:1px solid var(--dsh-hairline);padding:2px 5px}
 .dsh-canvas-mdeditor-full{position:fixed;inset:0;z-index:10000;display:flex;flex-direction:column;
   padding:12px 16px 16px;box-sizing:border-box;
   /* portal 在 document.body 上，靠 dsh-canvas-root 类把主题变量带过来；兜底值保证
@@ -272,9 +295,12 @@ body[data-ds-dark-theme] .dsh-canvas-root{
 .dsh-canvas-mdeditor-full-head{flex:none;display:flex;align-items:center;gap:10px;padding:0 0 10px;
   font:600 13px/20px var(--dsh-font);color:var(--dsh-fg)}
 .dsh-canvas-mdeditor-full-head .dsh-canvas-chipbtn{margin-left:auto}
-.dsh-canvas-mdeditor-full .dsh-canvas-mdeditor{flex:1 1 auto;min-height:0}
-.dsh-canvas-mdeditor-full .w-md-editor-text-pre>code,.dsh-canvas-mdeditor-full .w-md-editor-text-input{
-  font:13px/22px var(--dsh-mono)}
+/* 全屏里从遮罩到内容区整条链都用 flex 铺满：任何一层写 height:100% 都会和头部叠加，
+   把编辑器顶出屏幕或留下空白。每层 flex:1 + min-height:0，内容区自己 overflow:auto。 */
+.dsh-canvas-mdeditor-full .dsh-canvas-mdeditor{flex:1 1 auto;min-height:0;height:auto;display:flex;flex-direction:column}
+.dsh-canvas-mdeditor-full .dsh-canvas-wysiwyg-shell{flex:1 1 auto;min-height:0;height:auto}
+.dsh-canvas-mdeditor-full .mdxeditor{flex:1 1 auto;min-height:0;height:auto}
+.dsh-canvas-mdeditor-full .dsh-canvas-wysiwyg{font:13px/22px var(--dsh-font);padding:12px 16px}
 .dsh-canvas-card-preview{flex:1 1 auto;min-height:0;box-sizing:border-box;padding:0 10px 8px;overflow:hidden;background:var(--dsh-card);
   border-bottom-left-radius:var(--dsh-card-inner-r);border-bottom-right-radius:var(--dsh-card-inner-r)}
 .dsh-canvas-card-preview-line{font:11px/16px var(--dsh-mono);color:var(--dsh-fg-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -1290,6 +1316,7 @@ button:has(svg.dsh-canvas-nav-anchor){display:none}
 `
 
 import { MD_EDITOR_CSS } from './md-editor-css.ts'
+import { MDX_EDITOR_CSS } from './mdx-editor-css.ts'
 
 /** Inject the canvas stylesheet once. */
 export function adoptStyles(): void {
@@ -1300,6 +1327,7 @@ export function adoptStyles(): void {
   // 开源编辑器（@uiw/react-md-editor）的样式跟着画布那张表一起注入：它只作用于
   // `.w-md-editor-*`，不碰宿主与画布自己的类；编辑器包本身在 bundle 里 `import` 的
   // CSS 没法在插件环境加载，所以走这条原文注入的路。
-  style.textContent = `${css}\n${MD_EDITOR_CSS}`
+  // MDXEditor（WYSIWYG）的样式同样原文注入；它只作用于 .mdxeditor-* 命名空间。
+  style.textContent = `${css}\n${MD_EDITOR_CSS}\n${MDX_EDITOR_CSS}`
   document.head.appendChild(style)
 }

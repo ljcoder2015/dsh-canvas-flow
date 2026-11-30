@@ -17,12 +17,16 @@ import { cardIdOfKey } from '../../core/session/session-manager.ts'
 import { normalizeMediaParams } from '../../core/media/editing.ts'
 import { fsErrorCodeOf, type ArtifactIo } from '../../core/artifact/io/artifact-io.ts'
 import {
+  BOARD_DIR,
   BOARD_FILE,
   composeBoardFile,
   parseBoardFile,
   type BoardFileContent,
   type BoardFileRead,
 } from '../../core/canvas/board/board-file.ts'
+
+/** The rolling backup a failed projection write leaves beside the board file. */
+export const BOARD_BACKUP_FILE = `${BOARD_DIR}/board.backup.json`
 
 /** What one read of a folder's board file found. `absent` is the first bind. */
 export type BoardFileOutcome = { kind: 'absent' } | BoardFileRead
@@ -102,7 +106,30 @@ export class BoardFile {
       return true
     } catch (error) {
       this.deps.log(`板面文件写不进去（${project.root}），本机存储域不受影响`, error)
+      await this.backup(project, text, signal)
       return false
+    }
+  }
+
+  /**
+   * 把这次没能写出去的投影落一份**滚动备份**（v2.14）。
+   *
+   * 板面文件是板面**随目录走**的唯一一份跨机器载体（F1.10）：本机存储域只是这台机器的
+   * 真源，同步一旦把目录带到别的机器，丢掉这份投影就是丢掉板面——而写失败此前只留一行
+   * 日志，用户无从知道投影已经落后了。现在写失败时尽力把同一份内容写到
+   * `.dsh-canvas/board.backup.json`：目录会跟着同步走，下次打开（或换台机器）就有得救。
+   *
+   * **滚动覆盖**而不是时间戳一串：备份的内容永远是当前存储域的投影——最新的那份才是
+   * 最对的，连着失败两次时新的盖掉旧的没有损失。**尽力而为**而不是必成：备份自己也写
+   * 不进去（目录整层只读、被同步工具占着）时只再记一行日志，绝不把这条次要路径抛成
+   * 一次拖拽的失败——与 {@link write} 自己的规矩同一条。
+   */
+  private async backup(project: Project, text: string, signal?: AbortSignal): Promise<void> {
+    try {
+      await this.deps.io.write(project.root, BOARD_BACKUP_FILE, text, undefined, signal)
+      this.deps.log(`板面投影已备份到 ${project.root}/${BOARD_BACKUP_FILE}（主文件写入失败）`)
+    } catch (backupError) {
+      this.deps.log(`板面投影连备份也写不进去（${project.root}），本次改动只在本机存储域`, backupError)
     }
   }
 
