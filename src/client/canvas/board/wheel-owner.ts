@@ -27,7 +27,7 @@ export type WheelOwner = 'zoom' | 'self' | 'board'
  * 编辑器长在卡片里、因而仍在画布表面这一层；少了这几条，在编辑器里滚轮会被画布
  * 当成平移接走（`preventDefault` 把编辑器自己的滚动也一并Cancel掉）。
  */
-export const SELF_SCROLLING = '.dsh-canvas-promptbox-field,.dsh-canvas-refmenu,.dsh-canvas-modelmenu,.w-md-editor-area,.w-md-editor-preview,.mdxeditor-root-contenteditable,.mdxeditor-contenteditable-wrapper'
+export const SELF_SCROLLING = '.dsh-canvas-promptbox-field,.dsh-canvas-refmenu,.dsh-canvas-modelmenu,.w-md-editor-area,.w-md-editor-preview,.mdxeditor-root-contenteditable,.mdxeditor-contenteditable-wrapper,.dsh-canvas-wysiwyg'
 
 /**
  * 这一滚归谁。

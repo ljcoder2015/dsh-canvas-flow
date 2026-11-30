@@ -35,8 +35,15 @@ describe('文本卡：所见即所得编辑器的接线', () => {
 
   it('空行最左侧的「+」点开工具栏：标题/列表/代码块/引用/表格/图片 + 行内格式', () => {
     expect(EDITOR).toContain('function BlockInsert(')
-    expect(EDITOR).toContain("'.mdxeditor-root-contenteditable'")
+    expect(EDITOR).toContain("'.dsh-canvas-wysiwyg'")
     expect(EDITOR).toContain('insertMarkdown(markdown)')
+    // 卡片在 transform 层里，用 offsetTop（布局坐标、不受缩放影响）而不是
+    // getBoundingClientRect（屏幕坐标），再减去内容区滚动；全屏因此也对。
+    expect(EDITOR).toContain('top += cursor.offsetTop')
+    expect(EDITOR).toContain('top -= content instanceof HTMLElement ? content.scrollTop : 0')
+    expect(EDITOR).not.toContain('range.getBoundingClientRect()')
+    expect(EDITOR).toContain("host.addEventListener('scroll', schedule, true)")
+    expect(EDITOR).toContain('window.requestAnimationFrame(measure)')
     expect(EDITOR).toContain("['▦', '| 列 1 | 列 2 |\\n| --- | --- |\\n|  |  |', '表格']")
     expect(EDITOR).toContain("['▣', '![图片](图片.png)', '图片']")
     for (const glyph of ['H1', 'H2', 'H3', 'H4', 'H5', 'H6', '1.', '•', '☑', '{}', '❝']) {
@@ -56,7 +63,7 @@ describe('文本卡：所见即所得编辑器的接线', () => {
   })
 
   it('拖动的是卡片，但编辑区归编辑器：按下不能被卡片的指针捕获吃掉', () => {
-    expect(EDITOR).toContain("'.mdxeditor-root-contenteditable'")
+    expect(EDITOR).toContain("'.dsh-canvas-wysiwyg'")
     expect(EDITOR).toContain('closest(EDIT_SURFACES)')
     expect(TILE).toContain('onPointerDown={pointerDown}')
     expect(TILE).toContain('onPointerMove={pointerMove}')

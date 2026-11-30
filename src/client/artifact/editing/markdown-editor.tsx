@@ -63,7 +63,9 @@ function BlockInsert({ editorRef, hostRef }: { editorRef: React.Ref<EditorHandle
     if (host === null) return
     const measure = (): void => {
       if (openRef.current) return // 菜单开着时别因为焦点变化把「+」收掉
-      const content = host.querySelector('.mdxeditor-root-contenteditable')
+      // 用我们自己传给编辑器的类名找真正的 contenteditable——包内部那些带哈希的类
+      // 不是稳定判据，.mdxeditor-root-contenteditable 在真 DOM 里也未必存在。
+      const content = host.querySelector('.dsh-canvas-wysiwyg')
       const selection = window.getSelection()
       if (content === null || selection === null || selection.rangeCount === 0) {
         setTop(undefined)
@@ -74,21 +76,44 @@ function BlockInsert({ editorRef, hostRef }: { editorRef: React.Ref<EditorHandle
         setTop(undefined)
         return
       }
-      // 找到内容块的直接子级（段落/标题/列表项……），只有空块才给「+」。
+      // 找到光标所在、直接挂在 contenteditable 下的那个块（段落/标题/列表项……）。
+      // 空块才给「+」；Lexical 的块可能带嵌套，所以从 startContainer 一路往上走到
+      // parentElement 就是 contenteditable 为止。
       let node: Node | null = range.startContainer
       while (node !== null && node.parentElement !== content) node = node.parentElement
       const block = node as HTMLElement | null
-      if (block === null || (block.textContent ?? '').trim() !== '') {
+      if (block === null || block === content || (block.textContent ?? '').trim() !== '') {
         setTop(undefined)
         return
       }
-      setTop(block.getBoundingClientRect().top - host.getBoundingClientRect().top)
+      // 卡片长在画布的 `transform: scale()` 层里：getBoundingClientRect() 返回的是缩放后的
+      // 屏幕坐标，而绝对定位的 top 用的是未缩放的局部坐标，两者相减在卡片里必然错位
+      // （全屏 portal 挂在 body 上、没有那层 transform，所以恰好是对的）。改用 offsetTop
+      // 链——那是布局坐标，不受 transform 影响；再减去内容区自己的滚动量。
+      let top = 0
+      let cursor: HTMLElement | null = block
+      while (cursor !== null && cursor !== host) {
+        top += cursor.offsetTop
+        cursor = cursor.offsetParent as HTMLElement | null
+      }
+      top -= content instanceof HTMLElement ? content.scrollTop : 0
+      setTop(top)
     }
-    document.addEventListener('selectionchange', measure)
-    host.addEventListener('input', measure, true)
+    // 选区/input 之后 DOM 才落定，量早了拿到的是上一行的矩形——排到下一帧。
+    let frame = 0
+    const schedule = (): void => {
+      window.cancelAnimationFrame(frame)
+      frame = window.requestAnimationFrame(measure)
+    }
+    document.addEventListener('selectionchange', schedule)
+    // 滚动时内容相对宿主移动了，但选区没变不会重报——「+」必须跟着那一行重新量。
+    host.addEventListener('input', schedule, true)
+    host.addEventListener('scroll', schedule, true)
     return () => {
-      document.removeEventListener('selectionchange', measure)
-      host.removeEventListener('input', measure, true)
+      window.cancelAnimationFrame(frame)
+      document.removeEventListener('selectionchange', schedule)
+      host.removeEventListener('input', schedule, true)
+      host.removeEventListener('scroll', schedule, true)
     }
   }, [hostRef])
 
@@ -186,8 +211,11 @@ export interface MarkdownEditorProps {
   onInteract?(): void
 }
 
-/** 只把编辑区留在编辑器里（没有工具条）；卡片拖拽只交给名字行与边框。 */
-const EDIT_SURFACES = '.mdxeditor-root-contenteditable'
+/**
+ * 编辑区：MDXEditor 把 `contentEditableClassName` 放在真正的 contenteditable 元素上，
+ * 那就是我们自己的类；包里带哈希的内部类不能拿来当稳定判据。
+ */
+const EDIT_SURFACES = '.dsh-canvas-wysiwyg'
 
 export function MarkdownEditor({
   value, onChange, height = '100%', imageSrc, t, autoFocus, fullscreen: external, onFullscreenChange, onInteract,

@@ -281,7 +281,7 @@ body[data-ds-dark-theme] .dsh-canvas-root{
    不带前缀的同一条声明，两处保持一致。 */
 .mdxeditor-contenteditable-wrapper{overflow:auto;min-height:0}
 .mdxeditor-root-contenteditable{overflow:auto;min-height:0}
-.dsh-canvas-wysiwyg{padding:4px 8px;font:11px/16px var(--dsh-font);color:var(--dsh-fg)}
+.dsh-canvas-wysiwyg{padding:4px 8px;font:11px/16px var(--dsh-font);color:var(--dsh-fg);overflow:auto;min-height:0}
 .dsh-canvas-wysiwyg>*:first-child{margin-top:0}
 .dsh-canvas-wysiwyg p{margin:0 0 4px}
 .dsh-canvas-wysiwyg img{max-width:100%;height:auto;border-radius:4px;margin:0 0 4px}

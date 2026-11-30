@@ -56,7 +56,7 @@ describe('wheelOwner', () => {
 })
 
 describe('SELF_SCROLLING', () => {
-  it('认七处：提示词正文、@ 候选菜单、模型菜单，加上两代文本卡编辑器的滚动面', () => {
+  it('认八处：提示词正文、@ 候选菜单、模型菜单，加上两代文本卡编辑器的滚动面', () => {
     expect(SELF_SCROLLING.split(',')).toEqual([
       '.dsh-canvas-promptbox-field',
       '.dsh-canvas-refmenu',
@@ -65,6 +65,7 @@ describe('SELF_SCROLLING', () => {
       '.w-md-editor-preview',
       '.mdxeditor-root-contenteditable',
       '.mdxeditor-contenteditable-wrapper',
+      '.dsh-canvas-wysiwyg',
     ])
   })
 
